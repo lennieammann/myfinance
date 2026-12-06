@@ -17,6 +17,7 @@ class AppState extends ChangeNotifier {
 
   bool booting = true;
   bool loading = false;
+  bool offline = false;
   String? error;
   bool discreet = false;
 
@@ -25,6 +26,10 @@ class AppState extends ChangeNotifier {
   List<Kategorie> categories = [];
   Map<String, int> balances = {};
   List<Txn> txns = [];
+  List<Recurring> recurring = [];
+
+  /// Offline erfasste Buchungen, die noch an den Server gehen.
+  List<Map<String, dynamic>> pending = [];
 
   AppState._(this.prefs, this.api);
 
@@ -43,6 +48,10 @@ class AppState extends ChangeNotifier {
     }
     final s = AppState._(prefs, api);
     s.discreet = prefs.getBool('discreet') ?? false;
+    try {
+      final p = prefs.getString('pending');
+      if (p != null) s.pending = (jsonDecode(p) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {}
     return s;
   }
 
@@ -55,6 +64,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     if (loggedIn) {
+      _loadCache();
       try {
         await api.refresh();
         await _saveAuth();
@@ -62,6 +72,8 @@ class AppState extends ChangeNotifier {
       } on ApiException catch (e) {
         if (e.status == 401 || e.status == 403 || e.status == 404) {
           await logout();
+        } else if (e.status == 0) {
+          offline = true; // mit zwischengespeicherten Daten weiterarbeiten
         } else {
           error = e.message;
         }
@@ -99,6 +111,8 @@ class AppState extends ChangeNotifier {
     categories = [];
     balances = {};
     txns = [];
+    recurring = [];
+    await prefs.remove('cache');
     await _saveAuth();
     notifyListeners();
   }
@@ -119,35 +133,101 @@ class AppState extends ChangeNotifier {
     await loadAll();
   }
 
+  // ---------- Laden, Zwischenspeicher ----------
+
+  void _apply(Map<String, dynamic> raw) {
+    household = raw['household'] == null ? null : Map<String, dynamic>.from(raw['household'] as Map);
+    List<Map<String, dynamic>> rows(String k) =>
+        ((raw[k] ?? const []) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    accounts = rows('accounts').map(Account.fromJson).toList();
+    categories = rows('categories').map(Kategorie.fromJson).toList();
+    txns = rows('transactions').map(Txn.fromJson).toList();
+    recurring = rows('recurring').map(Recurring.fromJson).toList();
+    balances = {
+      for (final b in rows('balances')) b['id'].toString(): ((b['balance'] ?? 0) as num).round(),
+    };
+    _applyPending();
+  }
+
+  /// Offline erfasste Buchungen in Liste und Salden einrechnen.
+  void _applyPending() {
+    for (final p in pending) {
+      final t = Txn.fromJson({...p, 'id': 'local-${p['client_id']}'});
+      if (txns.any((x) => x.id == t.id)) continue;
+      txns.insert(0, t);
+      for (final a in [t.accountId, t.toAccountId]) {
+        if (a.isEmpty) continue;
+        balances[a] = (balances[a] ?? 0) + t.effectOn(a);
+      }
+    }
+    txns.sort((a, b) => b.date.compareTo(a.date));
+  }
+
+  void _loadCache() {
+    final c = prefs.getString('cache');
+    if (c == null) return;
+    try {
+      _apply(Map<String, dynamic>.from(jsonDecode(c) as Map));
+    } catch (_) {}
+  }
+
   Future<void> loadAll() async {
     loading = true;
     error = null;
     notifyListeners();
     try {
+      await syncPending();
       final hh = await api.list('households', limit: 1);
-      household = hh.isEmpty ? null : hh.first;
-      if (household != null) {
+      final raw = <String, dynamic>{'household': hh.isEmpty ? null : hh.first};
+      if (hh.isNotEmpty) {
         final results = await Future.wait([
           api.list('accounts', sort: 'sort'),
           api.list('categories', sort: 'sort'),
-          api.list('transactions', sort: '-date,-created', limit: 1000),
+          api.list('transactions', sort: '-date,-created', limit: 3000),
+          api.list('recurring', sort: 'next_date'),
           api.get('/api/myfinance/balances'),
         ]);
-        accounts = (results[0] as List<Map<String, dynamic>>).map(Account.fromJson).toList();
-        categories = (results[1] as List<Map<String, dynamic>>).map(Kategorie.fromJson).toList();
-        txns = (results[2] as List<Map<String, dynamic>>).map(Txn.fromJson).toList();
-        balances = {
-          for (final b in (results[3] as List)) (b as Map)['id'].toString(): ((b['balance'] ?? 0) as num).round(),
-        };
+        raw['accounts'] = results[0];
+        raw['categories'] = results[1];
+        raw['transactions'] = results[2];
+        raw['recurring'] = results[3];
+        raw['balances'] = results[4];
       }
+      _apply(raw);
+      offline = false;
+      await prefs.setString('cache', jsonEncode(raw));
     } on ApiException catch (e) {
-      error = e.message;
-      if (e.status == 401) await logout();
+      if (e.status == 0) {
+        offline = true;
+      } else {
+        error = e.message;
+        if (e.status == 401) await logout();
+      }
     } finally {
       loading = false;
       notifyListeners();
     }
   }
+
+  Future<void> _savePending() async => prefs.setString('pending', jsonEncode(pending));
+
+  /// Schickt offline erfasste Buchungen an den Server. Bricht ab, wenn das Netz fehlt.
+  Future<void> syncPending() async {
+    while (pending.isNotEmpty) {
+      final p = pending.first;
+      try {
+        await api.create('transactions', p);
+      } on ApiException catch (e) {
+        if (e.status == 0) rethrow;
+        // 400 bei doppelter client_id: schon auf dem Server, also erledigt.
+        if (e.status != 400) rethrow;
+      }
+      pending.removeAt(0);
+      await _savePending();
+    }
+  }
+
+  // ---------- Nachschlagen ----------
 
   Account? account(String id) {
     for (final a in accounts) {
@@ -180,7 +260,10 @@ class AppState extends ChangeNotifier {
     return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
-  Future<void> saveTxn({
+  // ---------- Buchungen ----------
+
+  /// Speichert eine Buchung. Gibt false zurück, wenn sie nur offline gespeichert wurde.
+  Future<bool> saveTxn({
     String? id,
     required String kind,
     required String date,
@@ -203,25 +286,70 @@ class AppState extends ChangeNotifier {
       'note': note.trim(),
       'private': isPrivate,
     };
+    await prefs.setString('lastAccount', accountId);
+    if (id != null && id.startsWith('local-')) {
+      // Noch nicht synchronisierte Buchung ändern
+      final cid = id.substring(6);
+      final i = pending.indexWhere((p) => p['client_id'] == cid);
+      if (i >= 0) pending[i] = {...pending[i], ...body};
+      await _savePending();
+      _loadCache();
+      notifyListeners();
+      return false;
+    }
     if (id == null) {
       body['household'] = household!['id'];
       body['created_by'] = userId;
       body['client_id'] = _clientId();
-      await api.create('transactions', body);
+      try {
+        await api.create('transactions', body);
+      } on ApiException catch (e) {
+        if (e.status != 0) rethrow;
+        pending.add(body);
+        await _savePending();
+        offline = true;
+        _loadCache();
+        notifyListeners();
+        return false;
+      }
     } else {
       await api.update('transactions', id, body);
     }
-    await prefs.setString('lastAccount', accountId);
     await loadAll();
+    return true;
   }
 
   Future<void> deleteTxn(String id) async {
+    if (id.startsWith('local-')) {
+      final cid = id.substring(6);
+      pending.removeWhere((p) => p['client_id'] == cid);
+      await _savePending();
+      _loadCache();
+      notifyListeners();
+      return;
+    }
     await api.remove('transactions', id);
     await loadAll();
   }
 
   Future<void> updateAccount(String id, Map<String, dynamic> body) async {
     await api.update('accounts', id, body);
+    await loadAll();
+  }
+
+  // ---------- Daueraufträge ----------
+
+  Future<void> saveRecurring(String? id, Map<String, dynamic> body) async {
+    if (id == null) {
+      await api.create('recurring', {...body, 'household': household!['id'], 'created_by': userId});
+    } else {
+      await api.update('recurring', id, body);
+    }
+    await loadAll();
+  }
+
+  Future<void> deleteRecurring(String id) async {
+    await api.remove('recurring', id);
     await loadAll();
   }
 }

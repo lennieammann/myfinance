@@ -97,3 +97,53 @@ class Txn {
     return 0;
   }
 }
+
+class Recurring {
+  final String id;
+  final String name;
+  final String kind;
+  final int amount;
+  final String accountId;
+  final String toAccountId;
+  final String categoryId;
+  final String payee;
+  final String note;
+  final String interval; // monthly, quarterly, yearly
+  final DateTime nextDate;
+  final DateTime? endDate;
+  final String paymentMethod;
+  final bool active;
+  final bool isPrivate;
+  final String createdBy;
+
+  Recurring.fromJson(Map<String, dynamic> j)
+      : id = _s(j, 'id'),
+        name = _s(j, 'name'),
+        kind = _s(j, 'kind'),
+        amount = _i(j, 'amount'),
+        accountId = _s(j, 'account'),
+        toAccountId = _s(j, 'to_account'),
+        categoryId = _s(j, 'category'),
+        payee = _s(j, 'payee'),
+        note = _s(j, 'note'),
+        interval = _s(j, 'interval'),
+        nextDate = parsePbDate(_s(j, 'next_date')),
+        endDate = _s(j, 'end_date').isEmpty ? null : parsePbDate(_s(j, 'end_date')),
+        paymentMethod = _s(j, 'payment_method'),
+        active = _b(j, 'active'),
+        isPrivate = _b(j, 'private'),
+        createdBy = _s(j, 'created_by');
+
+  /// Hochgerechnet auf einen Monat (Rappen).
+  int get monthly => switch (interval) {
+        'yearly' => (amount / 12).round(),
+        'quarterly' => (amount / 3).round(),
+        _ => amount,
+      };
+}
+
+String intervalLabel(String i) => switch (i) {
+      'yearly' => 'jährlich',
+      'quarterly' => 'vierteljährlich',
+      _ => 'monatlich',
+    };

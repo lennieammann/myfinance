@@ -109,7 +109,8 @@ class _TxnFormState extends State<TxnForm> {
     }
     setState(() => _busy = true);
     try {
-      await app.saveTxn(
+      final messenger = ScaffoldMessenger.of(context);
+      final online = await app.saveTxn(
         id: widget.txn?.id,
         kind: _kind,
         date: pbDate(_date),
@@ -121,6 +122,9 @@ class _TxnFormState extends State<TxnForm> {
         note: _note.text,
         isPrivate: _private,
       );
+      if (!online) {
+        messenger.showSnackBar(const SnackBar(content: Text('Offline gespeichert – wird übertragen, sobald wieder Internet da ist.')));
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) showError(context, e);

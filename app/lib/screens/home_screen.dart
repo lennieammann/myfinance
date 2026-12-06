@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../format.dart';
@@ -5,6 +7,8 @@ import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'account_screen.dart';
+import 'overview_tab.dart';
+import 'recurring_screen.dart';
 import 'txn_form.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -15,6 +19,22 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+  Timer? _syncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Offline erfasste Buchungen regelmässig übertragen
+    _syncTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if ((app.pending.isNotEmpty || app.offline) && !app.loading) app.loadAll();
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _newTxn() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TxnForm(), fullscreenDialog: true));
@@ -22,46 +42,72 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Konten', 'Buchungen', 'Einstellungen'];
-    return ListenableBuilder(listenable: app, builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: Text(titles[_tab]),
-        actions: [
-          IconButton(
-            onPressed: app.toggleDiscreet,
-            icon: Icon(app.discreet ? Icons.visibility_off : Icons.visibility),
-            tooltip: 'Diskret-Modus',
-          ),
-          IconButton(
-            onPressed: app.loading ? null : app.loadAll,
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Aktualisieren',
-          ),
-        ],
-        bottom: app.loading
-            ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
-            : null,
-      ),
-      body: switch (_tab) {
+    const titles = ['Übersicht', 'Konten', 'Buchungen', 'Einstellungen'];
+    return ListenableBuilder(listenable: app, builder: (context, _) {
+      final theme = Theme.of(context);
+      final Widget page = switch (_tab) {
         // ignore: prefer_const_constructors
-        0 => AccountsTab(),
-        1 => TxnList(txns: app.txns),
+        0 => OverviewTab(),
+        // ignore: prefer_const_constructors
+        1 => AccountsTab(),
+        2 => TxnList(txns: app.txns),
         // ignore: prefer_const_constructors
         _ => SettingsTab(),
-      },
-      floatingActionButton: _tab == 2
-          ? null
-          : FloatingActionButton.extended(onPressed: _newTxn, icon: const Icon(Icons.add), label: const Text('Buchung')),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Konten'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Buchungen'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Einstellungen'),
-        ],
-      ),
-    ));
+      };
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(titles[_tab]),
+          actions: [
+            IconButton(
+              onPressed: app.toggleDiscreet,
+              icon: Icon(app.discreet ? Icons.visibility_off : Icons.visibility),
+              tooltip: 'Diskret-Modus',
+            ),
+            IconButton(
+              onPressed: app.loading ? null : app.loadAll,
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Aktualisieren',
+            ),
+          ],
+          bottom: app.loading
+              ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
+              : null,
+        ),
+        body: Column(
+          children: [
+            if (app.offline || app.pending.isNotEmpty)
+              Material(
+                color: theme.colorScheme.tertiaryContainer,
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.cloud_off),
+                  title: Text(app.offline ? 'Offline – Daten vom letzten Abgleich' : 'Wird übertragen …'),
+                  subtitle: app.pending.isEmpty ? null : Text('${app.pending.length} Buchung(en) warten auf Übertragung'),
+                ),
+              ),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: page),
+              ),
+            ),
+          ],
+        ),
+        floatingActionButton: _tab == 3
+            ? null
+            : FloatingActionButton.extended(onPressed: _newTxn, icon: const Icon(Icons.add), label: const Text('Buchung')),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Übersicht'),
+            NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Konten'),
+            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Buchungen'),
+            NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Einstellungen'),
+          ],
+        ),
+      );
+    });
   }
 }
 
@@ -247,6 +293,13 @@ class SettingsTab extends StatelessWidget {
         ),
         ListTile(leading: const Icon(Icons.dns_outlined), title: Text(app.server), subtitle: const Text('Server')),
         const Divider(),
+        ListTile(
+          leading: const Icon(Icons.repeat),
+          title: const Text('Daueraufträge'),
+          subtitle: Text('${app.recurring.where((r) => r.active).length} aktiv'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RecurringScreen())),
+        ),
         SwitchListTile(
           secondary: const Icon(Icons.visibility_off_outlined),
           title: const Text('Diskret-Modus'),
@@ -262,7 +315,7 @@ class SettingsTab extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('myFinance 0.1 · Etappe 1', textAlign: TextAlign.center),
+          child: Text('myFinance 0.2 · Etappe 1', textAlign: TextAlign.center),
         ),
       ],
     );
