@@ -1,0 +1,16 @@
+name: watchtower
+
+# Holt jede Nacht um 04:00 Uhr die neueste myFinance-Version und startet den Container neu.
+# Überwacht nur den Container «myfinance», alle anderen Apps bleiben unberührt.
+services:
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - TZ=Europe/Zurich
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *
+      - WATCHTOWER_CLEANUP=true
+    command: myfinance
