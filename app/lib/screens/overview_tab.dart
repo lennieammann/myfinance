@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../calc.dart';
 import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
+import 'budgets_screen.dart';
+import 'stats_screen.dart';
 
-const _monthNames = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const monthNames = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-/// Monatsübersicht: Einnahmen, Ausgaben, Sparen und Ausgaben nach Kategorie.
+/// Monatsübersicht: Einnahmen, Ausgaben, Sparen, Budgets und Ausgaben nach Kategorie.
 class OverviewTab extends StatefulWidget {
   const OverviewTab({super.key});
   @override
@@ -26,45 +29,17 @@ class _OverviewTabState extends State<OverviewTab> {
 
   void _shift(int delta) => setState(() => _month = DateTime(_month.year, _month.month + delta));
 
-  bool _inScope(Txn t) {
-    if (t.date.year != _month.year || t.date.month != _month.month) return false;
-    if (!_onlyMine) return true;
-    final a = app.account(t.accountId);
-    return a != null && (a.ownerId == app.userId || a.ownerName == 'Gemeinsam');
-  }
+  bool _inScope(Txn t) => inMonth(t, _month.year, _month.month) && (!_onlyMine || isMine(t));
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final txns = app.txns.where(_inScope).toList();
-
-    var income = 0;
-    var expense = 0;
-    var saving = 0;
-    final byGroup = <String, int>{};
-    for (final t in txns) {
-      final cat = app.category(t.categoryId);
-      if (t.kind == 'income') {
-        income += t.amount;
-      } else if (t.kind == 'expense') {
-        if (cat?.kind == 'saving') {
-          saving += t.amount;
-        } else {
-          expense += t.amount;
-        }
-        final parent = cat == null ? null : app.category(cat.parentId);
-        final key = parent?.label ?? cat?.label ?? 'Ohne Kategorie';
-        byGroup[key] = (byGroup[key] ?? 0) + t.amount;
-      } else if (t.kind == 'transfer' && cat?.kind == 'saving') {
-        saving += t.amount;
-      }
-    }
-    final groups = byGroup.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final totals = totalsFor(txns);
+    final groups = expensesByGroup(txns);
     final maxGroup = groups.isEmpty ? 1 : groups.first.value;
-    final rest = income - expense - saving;
-    final rate = income > 0 ? ((income - expense) / income * 100).round() : null;
-
-    // Fällige Daueraufträge in diesem Monat
+    final budgets = budgetStatus(_month.year, _month.month);
+    final budgetLeft = budgets.fold<int>(0, (s, b) => s + b.left);
     final upcoming = app.recurring
         .where((r) => r.active && r.nextDate.year == _month.year && r.nextDate.month == _month.month)
         .toList();
@@ -78,8 +53,7 @@ class _OverviewTabState extends State<OverviewTab> {
             children: [
               IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
               Expanded(
-                child: Text('${_monthNames[_month.month - 1]} ${_month.year}',
-                    textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
+                child: Text('${monthNames[_month.month - 1]} ${_month.year}', textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
               ),
               IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
             ],
@@ -99,19 +73,56 @@ class _OverviewTabState extends State<OverviewTab> {
             spacing: 12,
             runSpacing: 12,
             children: [
-              _Stat('Einnahmen', income, Colors.green.shade700),
-              _Stat('Ausgaben', expense, theme.colorScheme.error),
-              _Stat('Gespart', saving, theme.colorScheme.primary),
-              _Stat('Übrig', rest, rest < 0 ? theme.colorScheme.error : theme.colorScheme.onSurface),
+              _Stat('Einnahmen', totals.income, Colors.green.shade700),
+              _Stat('Ausgaben', totals.expense, theme.colorScheme.error),
+              _Stat('Gespart', totals.saving, theme.colorScheme.primary),
+              _Stat('Übrig', totals.rest, totals.rest < 0 ? theme.colorScheme.error : theme.colorScheme.onSurface),
             ],
           ),
-          if (rate != null) ...[
+          if (totals.savingRate != null) ...[
             const SizedBox(height: 8),
-            Text(app.discreet ? 'Sparquote: •••' : 'Sparquote: $rate %', style: theme.textTheme.bodyMedium),
+            Text(app.discreet ? 'Sparquote: •••' : 'Sparquote: ${totals.savingRate} %', style: theme.textTheme.bodyMedium),
           ],
           const SizedBox(height: 24),
-          Text('Ausgaben nach Kategorie', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: Text('Budgets', style: theme.textTheme.titleMedium)),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BudgetsScreen())),
+              child: Text(budgets.isEmpty ? 'Einrichten' : 'Alle'),
+            ),
+          ]),
+          if (budgets.isNotEmpty) ...[
+            Row(children: [
+              const Expanded(child: Text('Noch verfügbar')),
+              Money(budgetLeft, style: theme.textTheme.titleMedium, color: budgetLeft < 0 ? theme.colorScheme.error : null),
+            ]),
+            for (final b in budgets.take(5))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Expanded(child: Text(app.category(b.budget.categoryId)?.label ?? '?', overflow: TextOverflow.ellipsis)),
+                    Money(b.spent, color: budgetColor(context, b.ratio)),
+                    const Text(' / '),
+                    Money(b.budget.amount),
+                  ]),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(value: b.ratio.clamp(0.0, 1.0).toDouble(), minHeight: 8, color: budgetColor(context, b.ratio)),
+                  ),
+                ]),
+              ),
+          ] else
+            const Text('Lege Monatsbudgets fest, dann siehst du hier, wie viel noch übrig ist.'),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(child: Text('Ausgaben nach Kategorie', style: theme.textTheme.titleMedium)),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+              child: const Text('Statistiken'),
+            ),
+          ]),
           if (groups.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Keine Ausgaben in diesem Monat.')),
           for (final g in groups)
             Padding(

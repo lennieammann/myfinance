@@ -8,7 +8,12 @@ import '../state.dart';
 import '../widgets.dart';
 import 'account_screen.dart';
 import 'overview_tab.dart';
+import 'budgets_screen.dart';
+import 'planning_screens.dart';
 import 'recurring_screen.dart';
+import 'reserves_screen.dart';
+import 'shared_screen.dart';
+import 'stats_screen.dart';
 import 'txn_form.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -50,7 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
         0 => OverviewTab(),
         // ignore: prefer_const_constructors
         1 => AccountsTab(),
-        2 => TxnList(txns: app.txns),
+        // ignore: prefer_const_constructors
+        2 => TxnSearchTab(),
         // ignore: prefer_const_constructors
         _ => SettingsTab(),
       };
@@ -138,6 +144,8 @@ class AccountsTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
+          // ignore: prefer_const_constructors
+          QuickTools(),
           for (final g in order) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
@@ -294,6 +302,20 @@ class SettingsTab extends StatelessWidget {
         ListTile(leading: const Icon(Icons.dns_outlined), title: Text(app.server), subtitle: const Text('Server')),
         const Divider(),
         ListTile(
+          leading: const Icon(Icons.people_outline),
+          title: const Text('Gemeinsam'),
+          subtitle: const Text('Ilenia, Aufteilung, Ausgleich'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SharedScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.bar_chart),
+          title: const Text('Statistiken und Export'),
+          subtitle: const Text('Excel, PowerPoint, PDF, CSV'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+        ),
+        ListTile(
           leading: const Icon(Icons.repeat),
           title: const Text('Daueraufträge'),
           subtitle: Text('${app.recurring.where((r) => r.active).length} aktiv'),
@@ -315,9 +337,183 @@ class SettingsTab extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('myFinance 0.2 · Etappe 1', textAlign: TextAlign.center),
+          child: Text('myFinance 0.3 · Etappen 1–4', textAlign: TextAlign.center),
         ),
       ],
     );
   }
 }
+
+
+// ---------------- Schnellzugriff ----------------
+
+class QuickTools extends StatelessWidget {
+  const QuickTools({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    final activeRec = app.recurring.where((r) => r.active).length;
+    final tools = <(IconData, String, String, Widget)>[
+      (Icons.repeat, 'Daueraufträge', '$activeRec aktiv', const RecurringScreen()),
+      (Icons.savings_outlined, 'Rückstellungen', app.reserves.isEmpty ? 'einrichten' : '${app.reserves.length} Posten', const ReservesScreen()),
+      (Icons.event_note_outlined, 'Fälligkeiten', 'nächste 12 Monate', const CalendarScreen()),
+      (Icons.payments_outlined, 'Lohntag', 'Lohn und DAs prüfen', const PaydayScreen()),
+      (Icons.donut_large_outlined, 'Budgets', app.budgets.isEmpty ? 'einrichten' : '${app.budgets.length} Budgets', const BudgetsScreen()),
+      (Icons.people_outline, 'Gemeinsam', 'Ausgleich', const SharedScreen()),
+    ];
+    return SizedBox(
+      height: 96,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        children: [
+          for (final t in tools)
+            SizedBox(
+              width: 150,
+              child: Card(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => open(t.$4),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(t.$1, size: 20),
+                      const SizedBox(height: 4),
+                      Text(t.$2, style: Theme.of(context).textTheme.labelLarge, overflow: TextOverflow.ellipsis),
+                      Text(t.$3, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------- Buchungen mit Suche und Filter ----------------
+
+class TxnSearchTab extends StatefulWidget {
+  const TxnSearchTab({super.key});
+  @override
+  State<TxnSearchTab> createState() => _TxnSearchTabState();
+}
+
+class _TxnSearchTabState extends State<TxnSearchTab> {
+  final _query = TextEditingController();
+  String _kind = '';
+  String _accountId = '';
+  String _categoryId = '';
+  DateTime? _month;
+
+  bool get _filtered => _kind.isNotEmpty || _accountId.isNotEmpty || _categoryId.isNotEmpty || _month != null || _query.text.isNotEmpty;
+
+  bool _match(Txn t) {
+    if (_kind.isNotEmpty && t.kind != _kind) return false;
+    if (_accountId.isNotEmpty && t.accountId != _accountId && t.toAccountId != _accountId) return false;
+    if (_categoryId.isNotEmpty && t.categoryId != _categoryId && app.category(t.categoryId)?.parentId != _categoryId) return false;
+    if (_month != null && (t.date.year != _month!.year || t.date.month != _month!.month)) return false;
+    final q = _query.text.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final hay = [t.payee, t.note, app.category(t.categoryId)?.label ?? '', app.account(t.accountId)?.name ?? ''].join(' ').toLowerCase();
+    if (hay.contains(q)) return true;
+    final asAmount = parseRappen(q);
+    return asAmount != null && asAmount == t.amount;
+  }
+
+  Future<void> _pickAccount() async {
+    final v = await pickFrom<String>(context, 'Konto', [
+      const PickOption('', 'Alle Konten'),
+      for (final a in app.activeAccounts) PickOption(a.id, a.name, group: a.ownerName),
+    ], selected: _accountId);
+    if (v != null) setState(() => _accountId = v);
+  }
+
+  Future<void> _pickCategory() async {
+    final v = await pickFrom<String>(context, 'Kategorie', [
+      const PickOption('', 'Alle Kategorien'),
+      for (final c in app.categories.where((c) => !c.archived)) PickOption(c.id, c.label, subtitle: c.parentId.isEmpty ? 'ganze Gruppe' : null),
+    ], selected: _categoryId);
+    if (v != null) setState(() => _categoryId = v);
+  }
+
+  Future<void> _pickMonth() async {
+    final now = DateTime.now();
+    final months = [for (var i = -24; i <= 2; i++) DateTime(now.year, now.month + i)].reversed.toList();
+    final v = await pickFrom<int>(context, 'Monat', [
+      const PickOption(0, 'Alle Monate'),
+      for (var i = 0; i < months.length; i++) PickOption(i + 1, '${monthNamesLong[months[i].month - 1]} ${months[i].year}'),
+    ]);
+    if (v != null) setState(() => _month = v == 0 ? null : months[v - 1]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = app.txns.where(_match).toList();
+    final sum = list.fold<int>(0, (s, t) => s + (t.kind == 'income' ? t.amount : (t.kind == 'expense' ? -t.amount : 0)));
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: TextField(
+          controller: _query,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Suchen (Händler, Notiz, Betrag …)',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _query.text.isEmpty ? null : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_query.clear)),
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+      ),
+      SizedBox(
+        height: 48,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          children: [
+            for (final k in const [('', 'Alle'), ('expense', 'Ausgaben'), ('income', 'Einnahmen'), ('transfer', 'Umbuchungen')])
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(label: Text(k.$2), selected: _kind == k.$1, onSelected: (_) => setState(() => _kind = k.$1)),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                label: Text(_accountId.isEmpty ? 'Konto' : (app.account(_accountId)?.name ?? 'Konto')),
+                selected: _accountId.isNotEmpty,
+                onSelected: (_) => _pickAccount(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                label: Text(_categoryId.isEmpty ? 'Kategorie' : (app.category(_categoryId)?.name ?? 'Kategorie')),
+                selected: _categoryId.isNotEmpty,
+                onSelected: (_) => _pickCategory(),
+              ),
+            ),
+            FilterChip(
+              label: Text(_month == null ? 'Monat' : '${monthNamesLong[_month!.month - 1]} ${_month!.year}'),
+              selected: _month != null,
+              onSelected: (_) => _pickMonth(),
+            ),
+          ],
+        ),
+      ),
+      if (_filtered)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(children: [
+            Expanded(child: Text('${list.length} Buchungen')),
+            Money(sum, sign: true),
+          ]),
+        ),
+      Expanded(child: TxnList(txns: list)),
+    ]);
+  }
+}
+
+const monthNamesLong = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];

@@ -24,6 +24,10 @@ routerAdd("POST", "/api/myfinance/setup", (e) => {
     hh.set("name", body.householdName || "Haushalt");
     hh.set("members", [auth.id]);
     hh.set("base_currency", "CHF");
+    const shares = {};
+    shares[selfName] = 54.5; // Einkommensanteil gemäss Master-Datei
+    shares[partnerName] = 45.5;
+    hh.set("shares", shares);
     txApp.save(hh);
     householdId = hh.id;
 
@@ -130,3 +134,83 @@ routerUse((e) => {
   }
   return e.next();
 });
+
+// ---------- Mitglied hinzufügen (z. B. Ilenia) ----------
+routerAdd("POST", "/api/myfinance/add-member", (e) => {
+  const auth = e.auth;
+  const body = e.requestInfo().body || {};
+  const hhs = e.app.findRecordsByFilter("households", "members.id ?= {:uid}", "", 1, 0, { uid: auth.id });
+  if (hhs.length === 0) return e.json(404, { message: "Noch kein Haushalt eingerichtet." });
+  const hh = hhs[0];
+
+  let user;
+  try {
+    user = e.app.findAuthRecordByEmail("users", String(body.email || "").trim());
+  } catch (_) {
+    return e.json(404, { message: "Kein Benutzer mit dieser E-Mail. Bitte zuerst im Admin-Dashboard anlegen." });
+  }
+  const members = hh.getStringSlice("members");
+  if (!members.includes(user.id)) members.push(user.id);
+  const ownerName = String(body.ownerName || user.getString("name") || "").trim();
+
+  let assigned = 0;
+  e.app.runInTransaction((txApp) => {
+    hh.set("members", members);
+    txApp.save(hh);
+    if (ownerName) {
+      const accs = txApp.findRecordsByFilter("accounts", "household = {:hh} && owner = '' && owner_name = {:on}", "", 0, 0, { hh: hh.id, on: ownerName });
+      for (const a of accs) {
+        a.set("owner", user.id);
+        txApp.save(a);
+        assigned++;
+      }
+    }
+  });
+  return e.json(200, { member: user.id, accounts: assigned });
+}, $apis.requireAuth());
+
+// ---------- Rückstellungen aus der Master-Datei übernehmen ----------
+routerAdd("POST", "/api/myfinance/seed-reserves", (e) => {
+  const seed = require(`${__hooks}/seed.js`);
+  const auth = e.auth;
+  const hhs = e.app.findRecordsByFilter("households", "members.id ?= {:uid}", "", 1, 0, { uid: auth.id });
+  if (hhs.length === 0) return e.json(404, { message: "Noch kein Haushalt eingerichtet." });
+  const hhId = hhs[0].id;
+  const existing = e.app.findRecordsByFilter("reserves", "household = {:hh}", "", 1, 0, { hh: hhId });
+  if (existing.length > 0) return e.json(409, { message: "Es gibt bereits Rückstellungen." });
+
+  const accounts = e.app.findRecordsByFilter("accounts", "household = {:hh}", "sort", 0, 0, { hh: hhId });
+  function findAccount(owner, name) {
+    for (const a of accounts) {
+      if (a.getString("name") !== name) continue;
+      const on = a.getString("owner_name");
+      const own = a.getString("owner");
+      if (owner === "shared" && on === "Gemeinsam") return a.id;
+      if (owner === "self" && own === auth.id) return a.id;
+      if (owner === "partner" && on !== "Gemeinsam" && own !== auth.id) return a.id;
+    }
+    return "";
+  }
+
+  const col = e.app.findCollectionByNameOrId("reserves");
+  let created = 0;
+  e.app.runInTransaction((txApp) => {
+    let sort = 0;
+    for (const r of seed.reserves) {
+      const acc = findAccount(r.owner, r.account);
+      if (!acc) continue;
+      const rec = new Record(col);
+      rec.set("household", hhId);
+      rec.set("name", r.name);
+      rec.set("account", acc);
+      rec.set("amount_year", r.year);
+      rec.set("due_month", r.due);
+      rec.set("target", r.target || 0);
+      rec.set("active", true);
+      rec.set("sort", sort++);
+      txApp.save(rec);
+      created++;
+    }
+  });
+  return e.json(200, { created: created });
+}, $apis.requireAuth());

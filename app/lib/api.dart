@@ -109,4 +109,23 @@ class Api {
       Map<String, dynamic>.from(await patch('/api/collections/$collection/records/$id', body) as Map);
 
   Future<void> remove(String collection, String id) async => delete('/api/collections/$collection/records/$id');
+
+  /// Datei (z. B. Belegfoto) an einen Datensatz hängen.
+  Future<void> uploadFile(String collection, String id, String field, List<int> bytes, String filename) async {
+    final req = http.MultipartRequest('PATCH', _uri('/api/collections/$collection/records/$id'));
+    if (token != null) req.headers['Authorization'] = token!;
+    req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+    } catch (_) {
+      throw ApiException(0, 'Server nicht erreichbar. Bitte Internetverbindung prüfen.');
+    }
+    if (res.statusCode >= 400) throw ApiException(res.statusCode, 'Beleg konnte nicht hochgeladen werden (${res.statusCode}).');
+  }
+
+  String fileUrl(String collection, String id, String filename, {bool thumb = false}) {
+    final base = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    return '$base/api/files/$collection/$id/$filename${thumb ? '?thumb=300x300' : ''}';
+  }
 }

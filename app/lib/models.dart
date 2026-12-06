@@ -71,6 +71,9 @@ class Txn {
   final bool isPrivate;
   final String createdBy;
   final String recurringId;
+  final String groupId;
+  final String shareMode; // '', income, half, settle
+  final String receipt;
 
   Txn.fromJson(Map<String, dynamic> j)
       : id = _s(j, 'id'),
@@ -84,7 +87,10 @@ class Txn {
         note = _s(j, 'note'),
         isPrivate = _b(j, 'private'),
         createdBy = _s(j, 'created_by'),
-        recurringId = _s(j, 'recurring');
+        recurringId = _s(j, 'recurring'),
+        groupId = _s(j, 'group_id'),
+        shareMode = _s(j, 'share_mode'),
+        receipt = _s(j, 'receipt');
 
   /// Wirkung auf ein bestimmtes Konto (positiv = Zufluss).
   int effectOn(String account) {
@@ -147,3 +153,79 @@ String intervalLabel(String i) => switch (i) {
       'quarterly' => 'vierteljährlich',
       _ => 'monatlich',
     };
+
+class Budget {
+  final String id;
+  final String categoryId;
+  final int amount; // Rappen pro Monat
+  final String ownerName;
+
+  Budget.fromJson(Map<String, dynamic> j)
+      : id = _s(j, 'id'),
+        categoryId = _s(j, 'category'),
+        amount = _i(j, 'amount'),
+        ownerName = _s(j, 'owner_name');
+}
+
+class Template {
+  final String id;
+  final String name;
+  final String kind;
+  final int amount;
+  final String accountId;
+  final String toAccountId;
+  final String categoryId;
+  final String payee;
+  final bool isPrivate;
+
+  Template.fromJson(Map<String, dynamic> j)
+      : id = _s(j, 'id'),
+        name = _s(j, 'name'),
+        kind = _s(j, 'kind'),
+        amount = _i(j, 'amount'),
+        accountId = _s(j, 'account'),
+        toAccountId = _s(j, 'to_account'),
+        categoryId = _s(j, 'category'),
+        payee = _s(j, 'payee'),
+        isPrivate = _b(j, 'private');
+}
+
+class Reserve {
+  final String id;
+  final String name;
+  final String accountId;
+  final String categoryId;
+  final int amountYear;
+  final int dueMonth; // 0 = Reserve ohne Fälligkeit
+  final int target;
+  final bool active;
+
+  Reserve.fromJson(Map<String, dynamic> j)
+      : id = _s(j, 'id'),
+        name = _s(j, 'name'),
+        accountId = _s(j, 'account'),
+        categoryId = _s(j, 'category'),
+        amountYear = _i(j, 'amount_year'),
+        dueMonth = _i(j, 'due_month'),
+        target = _i(j, 'target'),
+        active = _b(j, 'active');
+
+  int get monthly => (amountYear / 12).round();
+
+  /// Nächste Fälligkeit ab [today] (nur bei Jahresrechnungen).
+  DateTime? nextDue(DateTime today) {
+    if (dueMonth < 1) return null;
+    final thisYear = DateTime(today.year, dueMonth, 1);
+    return thisYear.isBefore(DateTime(today.year, today.month, 1)) ? DateTime(today.year + 1, dueMonth, 1) : thisYear;
+  }
+
+  /// Soll-Bestand heute: angespart seit der letzten Fälligkeit (wie in der Master-Datei).
+  int soll(DateTime today) {
+    if (dueMonth < 1) {
+      return target > 0 ? target : amountYear;
+    }
+    // Wie in der Master-Datei: Jahresbetrag minus das, was bis zur Fälligkeit noch einbezahlt wird.
+    final monthsUntilDue = (dueMonth - today.month + 12) % 12;
+    return (amountYear * (12 - monthsUntilDue) / 12).round();
+  }
+}

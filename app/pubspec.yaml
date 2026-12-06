@@ -1,7 +1,7 @@
 name: myfinance
 description: myFinance – Finanz-App für Lennie und Ilenia
 publish_to: none
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -13,9 +13,18 @@ dependencies:
     sdk: flutter
   http: ^1.2.0
   shared_preferences: ^2.2.0
+  image_picker: any
+  excel: any
+  pdf: any
+  archive: any
+  share_plus: any
+  path_provider: any
+  web: any
 
 dev_dependencies:
   flutter_lints: any
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/pptx_base.pptx

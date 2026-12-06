@@ -27,6 +27,9 @@ class AppState extends ChangeNotifier {
   Map<String, int> balances = {};
   List<Txn> txns = [];
   List<Recurring> recurring = [];
+  List<Budget> budgets = [];
+  List<Template> templates = [];
+  List<Reserve> reserves = [];
 
   /// Offline erfasste Buchungen, die noch an den Server gehen.
   List<Map<String, dynamic>> pending = [];
@@ -112,6 +115,9 @@ class AppState extends ChangeNotifier {
     balances = {};
     txns = [];
     recurring = [];
+    budgets = [];
+    templates = [];
+    reserves = [];
     await prefs.remove('cache');
     await _saveAuth();
     notifyListeners();
@@ -143,6 +149,9 @@ class AppState extends ChangeNotifier {
     categories = rows('categories').map(Kategorie.fromJson).toList();
     txns = rows('transactions').map(Txn.fromJson).toList();
     recurring = rows('recurring').map(Recurring.fromJson).toList();
+    budgets = rows('budgets').map(Budget.fromJson).toList();
+    templates = rows('templates').map(Template.fromJson).toList();
+    reserves = rows('reserves').map(Reserve.fromJson).toList();
     balances = {
       for (final b in rows('balances')) b['id'].toString(): ((b['balance'] ?? 0) as num).round(),
     };
@@ -183,15 +192,21 @@ class AppState extends ChangeNotifier {
         final results = await Future.wait([
           api.list('accounts', sort: 'sort'),
           api.list('categories', sort: 'sort'),
-          api.list('transactions', sort: '-date,-created', limit: 3000),
+          api.list('transactions', sort: '-date,-created', limit: 10000),
           api.list('recurring', sort: 'next_date'),
           api.get('/api/myfinance/balances'),
+          api.list('budgets'),
+          api.list('templates', sort: 'sort,name'),
+          api.list('reserves', sort: 'sort'),
         ]);
         raw['accounts'] = results[0];
         raw['categories'] = results[1];
         raw['transactions'] = results[2];
         raw['recurring'] = results[3];
         raw['balances'] = results[4];
+        raw['budgets'] = results[5];
+        raw['templates'] = results[6];
+        raw['reserves'] = results[7];
       }
       _apply(raw);
       offline = false;
@@ -274,6 +289,11 @@ class AppState extends ChangeNotifier {
     String payee = '',
     String note = '',
     bool isPrivate = false,
+    String shareMode = '',
+    String groupId = '',
+    List<int>? receiptBytes,
+    String receiptName = 'beleg.jpg',
+    bool reload = true,
   }) async {
     final body = <String, dynamic>{
       'kind': kind,
@@ -285,6 +305,8 @@ class AppState extends ChangeNotifier {
       'payee': payee.trim(),
       'note': note.trim(),
       'private': isPrivate,
+      'share_mode': shareMode,
+      'group_id': groupId,
     };
     await prefs.setString('lastAccount', accountId);
     if (id != null && id.startsWith('local-')) {
@@ -302,7 +324,8 @@ class AppState extends ChangeNotifier {
       body['created_by'] = userId;
       body['client_id'] = _clientId();
       try {
-        await api.create('transactions', body);
+        final rec = await api.create('transactions', body);
+        if (receiptBytes != null) await api.uploadFile('transactions', rec['id'].toString(), 'receipt', receiptBytes, receiptName);
       } on ApiException catch (e) {
         if (e.status != 0) rethrow;
         pending.add(body);
@@ -314,10 +337,15 @@ class AppState extends ChangeNotifier {
       }
     } else {
       await api.update('transactions', id, body);
+      if (receiptBytes != null) await api.uploadFile('transactions', id, 'receipt', receiptBytes, receiptName);
     }
-    await loadAll();
+    if (reload) await loadAll();
     return true;
   }
+
+  String newGroupId() => _clientId();
+
+  String receiptUrl(Txn t, {bool thumb = false}) => api.fileUrl('transactions', t.id, t.receipt, thumb: thumb);
 
   Future<void> deleteTxn(String id) async {
     if (id.startsWith('local-')) {
@@ -351,5 +379,84 @@ class AppState extends ChangeNotifier {
   Future<void> deleteRecurring(String id) async {
     await api.remove('recurring', id);
     await loadAll();
+  }
+
+  // ---------- Budgets, Vorlagen, Rückstellungen ----------
+
+  Future<void> saveBudget(String? id, String categoryId, int amount) async {
+    if (id == null) {
+      await api.create('budgets', {'household': household!['id'], 'category': categoryId, 'amount': amount});
+    } else {
+      await api.update('budgets', id, {'amount': amount});
+    }
+    await loadAll();
+  }
+
+  Future<void> deleteBudget(String id) async {
+    await api.remove('budgets', id);
+    await loadAll();
+  }
+
+  Future<void> saveTemplate(Map<String, dynamic> body) async {
+    await api.create('templates', {...body, 'household': household!['id'], 'created_by': userId});
+    await loadAll();
+  }
+
+  Future<void> deleteTemplate(String id) async {
+    await api.remove('templates', id);
+    await loadAll();
+  }
+
+  Future<void> saveReserve(String? id, Map<String, dynamic> body) async {
+    if (id == null) {
+      await api.create('reserves', {...body, 'household': household!['id']});
+    } else {
+      await api.update('reserves', id, body);
+    }
+    await loadAll();
+  }
+
+  Future<void> deleteReserve(String id) async {
+    await api.remove('reserves', id);
+    await loadAll();
+  }
+
+  Future<int> seedReserves() async {
+    final r = await api.post('/api/myfinance/seed-reserves');
+    await loadAll();
+    return ((r as Map)['created'] as num).round();
+  }
+
+  // ---------- Gemeinsam ----------
+
+  Map<String, double> get shares {
+    final raw = household?['shares'];
+    final out = <String, double>{};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (v is num) out[k.toString()] = v.toDouble();
+      });
+    }
+    return out;
+  }
+
+  /// Namen der Personen im Haushalt (aus den Kontobesitzern).
+  List<String> get people {
+    final names = <String>{};
+    for (final a in accounts) {
+      if (a.ownerName.isNotEmpty && a.ownerName != 'Gemeinsam') names.add(a.ownerName);
+    }
+    return names.toList()..sort();
+  }
+
+  Future<void> saveShares(Map<String, double> s) async {
+    await api.update('households', household!['id'].toString(), {'shares': s});
+    await loadAll();
+  }
+
+  Future<int> addMember(String email, String ownerName) async {
+    final r = await api.post('/api/myfinance/add-member', {'email': email.trim(), 'ownerName': ownerName.trim()});
+    await loadAll();
+    return ((r as Map)['accounts'] as num).round();
   }
 }
