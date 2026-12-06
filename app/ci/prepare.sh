@@ -20,3 +20,14 @@ sed -i 's/"theme_color": "[^"]*"/"theme_color": "#1B6B5A"/; s/"background_color"
 # Gleicher Signaturschlüssel bei jedem Build, damit Updates ohne Neuinstallation gehen
 mkdir -p "$HOME/.android"
 cp ci/debug.keystore "$HOME/.android/debug.keystore"
+
+# Lint-Prüfung beim Release-Build abschalten (bekannter Absturz in Plugin-Analysen)
+for f in android/app/build.gradle.kts android/app/build.gradle; do
+  if [ -f "$f" ] && ! grep -q checkReleaseBuilds "$f"; then
+    if [[ "$f" == *.kts ]]; then
+      sed -i '0,/^android {/s//android {\n    lint { checkReleaseBuilds = false }/' "$f"
+    else
+      sed -i '0,/^android {/s//android {\n    lintOptions { checkReleaseBuilds false }/' "$f"
+    fi
+  fi
+done
