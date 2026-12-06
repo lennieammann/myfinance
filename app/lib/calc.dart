@@ -25,6 +25,8 @@ MonthTotals totalsFor(Iterable<Txn> txns) {
     final cat = app.category(t.categoryId);
     if (t.kind == 'income') {
       m.income += t.amount;
+    } else if (t.kind == 'expense' && cat?.kind == 'deduction') {
+      m.income -= t.amount; // Lohnabzüge: Einnahmen zählen netto
     } else if (t.kind == 'expense') {
       if (cat?.kind == 'saving') {
         m.saving += t.amount;
@@ -44,6 +46,7 @@ List<MapEntry<String, int>> expensesByGroup(Iterable<Txn> txns) {
   for (final t in txns) {
     if (t.kind != 'expense') continue;
     final cat = app.category(t.categoryId);
+    if (cat?.kind == 'deduction') continue;
     final parent = cat == null ? null : app.category(cat.parentId);
     final key = parent?.label ?? cat?.label ?? 'Ohne Kategorie';
     by[key] = (by[key] ?? 0) + t.amount;
@@ -120,4 +123,27 @@ int? typicalAmount(String categoryId) {
   if (amounts.length < 5) return null;
   amounts.sort();
   return amounts[amounts.length ~/ 2];
+}
+
+/// Regulärer Lohn (1.1) und Extra-Einnahmen (Zulagen, Bonus, De-Icing, 13. Lohn), brutto.
+class IncomeSplit {
+  int base = 0;
+  int extra = 0;
+  final Map<String, int> extraByCategory = {};
+}
+
+IncomeSplit incomeSplit(Iterable<Txn> txns) {
+  final r = IncomeSplit();
+  for (final t in txns) {
+    if (t.kind != 'income') continue;
+    final c = app.category(t.categoryId);
+    if (c == null) continue;
+    if (c.code == '1.1') {
+      r.base += t.amount;
+    } else if (const ['1.2', '1.3', '1.4', '1.5'].contains(c.code)) {
+      r.extra += t.amount;
+      r.extraByCategory[c.name] = (r.extraByCategory[c.name] ?? 0) + t.amount;
+    }
+  }
+  return r;
 }

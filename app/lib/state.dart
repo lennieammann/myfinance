@@ -30,6 +30,7 @@ class AppState extends ChangeNotifier {
   List<Budget> budgets = [];
   List<Template> templates = [];
   List<Reserve> reserves = [];
+  List<Map<String, dynamic>> payslips = [];
 
   /// Offline erfasste Buchungen, die noch an den Server gehen.
   List<Map<String, dynamic>> pending = [];
@@ -152,6 +153,7 @@ class AppState extends ChangeNotifier {
     budgets = rows('budgets').map(Budget.fromJson).toList();
     templates = rows('templates').map(Template.fromJson).toList();
     reserves = rows('reserves').map(Reserve.fromJson).toList();
+    payslips = rows('payslips');
     balances = {
       for (final b in rows('balances')) b['id'].toString(): ((b['balance'] ?? 0) as num).round(),
     };
@@ -198,6 +200,7 @@ class AppState extends ChangeNotifier {
           api.list('budgets'),
           api.list('templates', sort: 'sort,name'),
           api.list('reserves', sort: 'sort'),
+          api.list('payslips', sort: '-period,-created', limit: 60),
         ]);
         raw['accounts'] = results[0];
         raw['categories'] = results[1];
@@ -207,6 +210,7 @@ class AppState extends ChangeNotifier {
         raw['budgets'] = results[5];
         raw['templates'] = results[6];
         raw['reserves'] = results[7];
+        raw['payslips'] = results[8];
       }
       _apply(raw);
       offline = false;
@@ -264,7 +268,7 @@ class AppState extends ChangeNotifier {
   List<Kategorie> categoriesFor(String kind) {
     final allowed = switch (kind) {
       'income' => {'income'},
-      'expense' => {'expense', 'saving'},
+      'expense' => {'expense', 'saving', 'deduction'},
       _ => {'saving', 'expense', 'income'},
     };
     return categories.where((c) => c.parentId.isNotEmpty && !c.archived && allowed.contains(c.kind)).toList();
@@ -429,7 +433,41 @@ class AppState extends ChangeNotifier {
 
   // ---------- Gemeinsam ----------
 
+  /// Einkommensprofile: Name -> {net (Rappen/Monat), count (12/13), month13}
+  Map<String, Map<String, int>> get profiles {
+    final raw = household?['profiles'];
+    final out = <String, Map<String, int>>{};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (v is Map) {
+          int n(String key, int def) => v[key] is num ? (v[key] as num).round() : def;
+          out[k.toString()] = {'net': n('net', 0), 'count': n('count', 12), 'month13': n('month13', 12)};
+        }
+      });
+    }
+    return out;
+  }
+
+  String get shareBasis => (household?['share_basis'] ?? 'manual').toString();
+
+  /// Jahreslohn netto einer Person gemäss Profil (Rappen).
+  int annualNet(String person) {
+    final p = profiles[person];
+    if (p == null) return 0;
+    return (p['net'] ?? 0) * (p['count'] ?? 12);
+  }
+
+  Future<void> saveProfiles(Map<String, Map<String, int>> p, String basis) async {
+    await api.update('households', household!['id'].toString(), {'profiles': p, 'share_basis': basis});
+    await loadAll();
+  }
+
   Map<String, double> get shares {
+    if (shareBasis == 'annual') {
+      final names = people;
+      final total = names.fold<int>(0, (s, n) => s + annualNet(n));
+      if (total > 0) return {for (final n in names) n: annualNet(n) * 100 / total};
+    }
     final raw = household?['shares'];
     final out = <String, double>{};
     if (raw is Map) {
@@ -458,5 +496,51 @@ class AppState extends ChangeNotifier {
     final r = await api.post('/api/myfinance/add-member', {'email': email.trim(), 'ownerName': ownerName.trim()});
     await loadAll();
     return ((r as Map)['accounts'] as num).round();
+  }
+
+  // ---------- Lohnabrechnung ----------
+
+  /// PDF hochladen und auslesen. Gibt die erkannten Positionen zurück.
+  Future<(String, Map<String, dynamic>)> uploadPayslip(List<int> bytes, String filename) async {
+    final rec = await api.createWithFile(
+      'payslips',
+      {'household': household!['id'].toString(), 'created_by': userId},
+      'file',
+      bytes,
+      filename.toLowerCase().endsWith('.pdf') ? filename : '$filename.pdf',
+    );
+    final id = rec['id'].toString();
+    final parsed = await api.post('/api/myfinance/parse-payslip/$id');
+    return (id, Map<String, dynamic>.from(parsed as Map));
+  }
+
+  /// Positionen einer Lohnabrechnung als zusammengehörende Buchungen erfassen.
+  Future<void> bookPayslip({
+    required String payslipId,
+    required List<(String label, int amount, String categoryId)> items,
+    required String accountId,
+    required DateTime date,
+    String period = '',
+  }) async {
+    final group = newGroupId();
+    for (var i = 0; i < items.length; i++) {
+      final it = items[i];
+      await saveTxn(
+        kind: it.$2 >= 0 ? 'income' : 'expense',
+        date: '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')} 00:00:00.000Z',
+        amount: it.$2.abs(),
+        accountId: accountId,
+        categoryId: it.$3,
+        payee: 'Lohn ${period.isEmpty ? '' : period}'.trim(),
+        note: it.$1,
+        groupId: group,
+        reload: false,
+      );
+    }
+    await api.post('/api/myfinance/payslip-rules', {
+      'rules': {for (final it in items) it.$1.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim(): it.$3},
+    });
+    await api.update('payslips', payslipId, {'group_id': group});
+    await loadAll();
   }
 }

@@ -3,7 +3,7 @@ FROM alpine:3.20
 ARG PB_VERSION=0.40.6
 ARG TARGETARCH=amd64
 
-RUN apk add --no-cache ca-certificates unzip tzdata wget \
+RUN apk add --no-cache ca-certificates unzip tzdata wget poppler-utils \
  && wget -q https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip -O /tmp/pb.zip \
  && unzip /tmp/pb.zip -d /pb \
  && rm /tmp/pb.zip

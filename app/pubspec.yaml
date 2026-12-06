@@ -1,7 +1,7 @@
 name: myfinance
 description: myFinance – Finanz-App für Lennie und Ilenia
 publish_to: none
-version: 0.3.0+3
+version: 0.4.0+4
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -14,6 +14,7 @@ dependencies:
   http: ^1.2.0
   shared_preferences: ^2.2.0
   image_picker: any
+  file_picker: any
   excel: any
   pdf: any
   archive: any

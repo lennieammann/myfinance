@@ -8,6 +8,7 @@ module.exports = {
       ["1.2", "Lohnzulagen / Spesen", "variable"],
       ["1.3", "Bonus", "variable"],
       ["1.4", "Nebenverdienste (Feuerwehr, De-Icing, Dividenden)", "variable"],
+      ["1.5", "13. Monatslohn", "fixed"],
     ]},
     { code: "2", name: "Wohnen", kind: "expense", children: [
       ["2.1", "Miete", "fixed"],
@@ -69,6 +70,11 @@ module.exports = {
       ["11.1", "Säule 3a", "fixed"],
       ["11.2", "ETF-Sparplan", "fixed"],
       ["11.3", "Krypto", "fixed"],
+    ]},
+    { code: "12", name: "Lohnabzüge", kind: "deduction", children: [
+      ["12.1", "Sozialversicherungen (AHV, ALV, NBU, KTG)", "fixed"],
+      ["12.2", "Pensionskasse", "fixed"],
+      ["12.3", "Übrige Lohnabzüge", "fixed"],
     ]},
   ],
 

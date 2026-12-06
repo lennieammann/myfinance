@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../calc.dart';
+import '../format.dart';
 import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
@@ -40,6 +41,7 @@ class _OverviewTabState extends State<OverviewTab> {
     final maxGroup = groups.isEmpty ? 1 : groups.first.value;
     final budgets = budgetStatus(_month.year, _month.month);
     final budgetLeft = budgets.fold<int>(0, (s, b) => s + b.left);
+    final split = incomeSplit(txns);
     final upcoming = app.recurring
         .where((r) => r.active && r.nextDate.year == _month.year && r.nextDate.month == _month.month)
         .toList();
@@ -82,6 +84,33 @@ class _OverviewTabState extends State<OverviewTab> {
           if (totals.savingRate != null) ...[
             const SizedBox(height: 8),
             Text(app.discreet ? 'Sparquote: •••' : 'Sparquote: ${totals.savingRate} %', style: theme.textTheme.bodyMedium),
+          ],
+          if (split.extra > 0) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: theme.colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    const Icon(Icons.auto_awesome, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text('Extra-Einnahmen', style: theme.textTheme.titleSmall)),
+                    Money(split.extra, style: theme.textTheme.titleSmall),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(
+                    app.discreet
+                        ? 'Zulagen, De-Icing, Bonus, 13. Lohn'
+                        : split.extraByCategory.entries.map((e) => '${e.key} ${chf(e.value)}').join(' · '),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text('Tipp: Extras gar nicht erst ins Budget einplanen, sondern direkt sparen – z. B. aufs Sparkonto oder in die Säule 3a.',
+                      style: theme.textTheme.bodySmall),
+                ]),
+              ),
+            ),
           ],
           const SizedBox(height: 24),
           Row(children: [

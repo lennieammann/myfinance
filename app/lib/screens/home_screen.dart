@@ -13,7 +13,9 @@ import 'planning_screens.dart';
 import 'recurring_screen.dart';
 import 'reserves_screen.dart';
 import 'shared_screen.dart';
+import 'payslip_screen.dart';
 import 'stats_screen.dart';
+import 'tutorial_screen.dart';
 import 'txn_form.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -33,6 +35,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _syncTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if ((app.pending.isNotEmpty || app.offline) && !app.loading) app.loadAll();
     });
+    // Einführung beim ersten Öffnen
+    if (app.prefs.getBool('tutorialSeen') != true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) TutorialScreen.open(context);
+      });
+    }
   }
 
   @override
@@ -64,6 +72,11 @@ class _HomeScreenState extends State<HomeScreen> {
         appBar: AppBar(
           title: Text(titles[_tab]),
           actions: [
+            IconButton(
+              onPressed: () => TutorialScreen.open(context),
+              icon: const Icon(Icons.help_outline),
+              tooltip: 'Tutorial',
+            ),
             IconButton(
               onPressed: app.toggleDiscreet,
               icon: Icon(app.discreet ? Icons.visibility_off : Icons.visibility),
@@ -302,6 +315,19 @@ class SettingsTab extends StatelessWidget {
         ListTile(leading: const Icon(Icons.dns_outlined), title: Text(app.server), subtitle: const Text('Server')),
         const Divider(),
         ListTile(
+          leading: const Icon(Icons.school_outlined),
+          title: const Text('Tutorial'),
+          subtitle: const Text('Einführung in alle Funktionen'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => TutorialScreen.open(context),
+        ),
+        ListTile(
+          leading: const Icon(Icons.receipt_long_outlined),
+          title: const Text('Lohnabrechnung hochladen'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayslipScreen())),
+        ),
+        ListTile(
           leading: const Icon(Icons.people_outline),
           title: const Text('Gemeinsam'),
           subtitle: const Text('Ilenia, Aufteilung, Ausgleich'),
@@ -337,7 +363,7 @@ class SettingsTab extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('myFinance 0.3 · Etappen 1–4', textAlign: TextAlign.center),
+          child: Text('myFinance 0.4 · Etappen 1–4', textAlign: TextAlign.center),
         ),
       ],
     );
@@ -358,6 +384,7 @@ class QuickTools extends StatelessWidget {
       (Icons.repeat, 'Daueraufträge', '$activeRec aktiv', const RecurringScreen()),
       (Icons.savings_outlined, 'Rückstellungen', app.reserves.isEmpty ? 'einrichten' : '${app.reserves.length} Posten', const ReservesScreen()),
       (Icons.event_note_outlined, 'Fälligkeiten', 'nächste 12 Monate', const CalendarScreen()),
+      (Icons.receipt_long_outlined, 'Lohnabrechnung', 'PDF hochladen', const PayslipScreen()),
       (Icons.payments_outlined, 'Lohntag', 'Lohn und DAs prüfen', const PaydayScreen()),
       (Icons.donut_large_outlined, 'Budgets', app.budgets.isEmpty ? 'einrichten' : '${app.budgets.length} Budgets', const BudgetsScreen()),
       (Icons.people_outline, 'Gemeinsam', 'Ausgleich', const SharedScreen()),

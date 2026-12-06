@@ -28,6 +28,11 @@ routerAdd("POST", "/api/myfinance/setup", (e) => {
     shares[selfName] = 54.5; // Einkommensanteil gemäss Master-Datei
     shares[partnerName] = 45.5;
     hh.set("shares", shares);
+    const profiles = {};
+    profiles[selfName] = { net: 0, count: 12, month13: 12 };
+    profiles[partnerName] = { net: 0, count: 12, month13: 12 };
+    hh.set("profiles", profiles);
+    hh.set("share_basis", "manual");
     txApp.save(hh);
     householdId = hh.id;
 
@@ -213,4 +218,64 @@ routerAdd("POST", "/api/myfinance/seed-reserves", (e) => {
     }
   });
   return e.json(200, { created: created });
+}, $apis.requireAuth());
+
+// ---------- Lohnabrechnung auslesen ----------
+// Die App lädt das PDF zuerst in «payslips» hoch und ruft dann diesen Endpunkt auf.
+routerAdd("POST", "/api/myfinance/parse-payslip/{id}", (e) => {
+  const ps = require(`${__hooks}/payslip.js`);
+  const auth = e.auth;
+  const id = e.request.pathValue("id");
+  let rec;
+  try {
+    rec = e.app.findRecordById("payslips", id);
+  } catch (_) {
+    return e.json(404, { message: "Lohnabrechnung nicht gefunden." });
+  }
+  if (rec.getString("created_by") !== auth.id) return e.json(403, { message: "Keine Berechtigung." });
+
+  const col = e.app.findCollectionByNameOrId("payslips");
+  const path = `${e.app.dataDir()}/storage/${col.id}/${rec.id}/${rec.getString("file")}`;
+  let text = "";
+  try {
+    text = toString($os.cmd("pdftotext", "-layout", path, "-").output());
+  } catch (err) {
+    return e.json(500, { message: "PDF konnte nicht gelesen werden." });
+  }
+  const parsed = ps.parse(text);
+
+  // Kategorien vorschlagen: zuerst gelernte Zuordnungen, sonst Stichworte
+  const hh = e.app.findRecordById("households", rec.getString("household"));
+  let rules = {};
+  try { rules = JSON.parse(hh.getString("payslip_rules") || "{}") || {}; } catch (_) {}
+  const cats = e.app.findRecordsByFilter("categories", "household = {:hh}", "", 0, 0, { hh: hh.id });
+  const byCode = {};
+  const ids = {};
+  for (const c of cats) { byCode[c.getString("code")] = c.id; ids[c.id] = true; }
+  for (const item of parsed.items) {
+    const learned = rules[ps.normLabel(item.label)];
+    item.known = !!learned;
+    item.category = learned && ids[learned] ? learned : (byCode[ps.defaultCode(item.label, item.amount)] || "");
+  }
+
+  rec.set("period", parsed.period);
+  rec.set("parsed", parsed);
+  e.app.save(rec);
+  return e.json(200, parsed);
+}, $apis.requireAuth());
+
+// Gelernte Zuordnungen speichern: { "uaz-punkte": "<category id>", ... }
+routerAdd("POST", "/api/myfinance/payslip-rules", (e) => {
+  const auth = e.auth;
+  const body = e.requestInfo().body || {};
+  const hhs = e.app.findRecordsByFilter("households", "members.id ?= {:uid}", "", 1, 0, { uid: auth.id });
+  if (hhs.length === 0) return e.json(404, { message: "Noch kein Haushalt eingerichtet." });
+  const hh = hhs[0];
+  let rules = {};
+  try { rules = JSON.parse(hh.getString("payslip_rules") || "{}") || {}; } catch (_) {}
+  const incoming = body.rules || {};
+  for (const k of Object.keys(incoming)) rules[String(k).toLowerCase().trim()] = String(incoming[k]);
+  hh.set("payslip_rules", rules);
+  e.app.save(hh);
+  return e.json(200, { count: Object.keys(rules).length });
 }, $apis.requireAuth());

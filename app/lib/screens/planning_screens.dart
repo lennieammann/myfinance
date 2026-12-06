@@ -6,6 +6,7 @@ import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'overview_tab.dart' show monthNames;
+import 'payslip_screen.dart';
 
 // ---------------- Fälligkeitskalender ----------------
 
@@ -201,6 +202,15 @@ class _PaydayScreenState extends State<PaydayScreen> {
                       const SizedBox(width: 12),
                       FilledButton(onPressed: _busy ? null : _bookSalary, child: const Text('Erfassen')),
                     ]),
+                  if (!_salaryBookedThisMonth())
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayslipScreen())),
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        label: const Text('Oder Lohnabrechnung (PDF) hochladen'),
+                      ),
+                    ),
                   const SizedBox(height: 24),
                   Text('2. Daueraufträge prüfen', style: theme.textTheme.titleMedium),
                   const Text('Hake ab, was du im E-Banking als ausgeführt siehst. Die App bucht aktive Daueraufträge automatisch am Fälligkeitstag.'),

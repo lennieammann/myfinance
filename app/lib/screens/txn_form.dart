@@ -286,7 +286,7 @@ class _TxnFormState extends State<TxnForm> {
         final group = app.newGroupId();
         for (var i = 0; i < splitParts.length; i++) {
           final ok = await app.saveTxn(
-            kind: 'expense',
+            kind: _kind,
             date: pbDate(_date),
             amount: splitParts[i].$2,
             accountId: _accountId,
@@ -294,7 +294,7 @@ class _TxnFormState extends State<TxnForm> {
             payee: _payee.text,
             note: _note.text,
             isPrivate: _private,
-            shareMode: _shareMode,
+            shareMode: _kind == 'expense' ? _shareMode : '',
             groupId: group,
             receiptBytes: i == 0 ? _receiptBytes : null,
             receiptName: _receiptName,
@@ -420,7 +420,7 @@ class _TxnFormState extends State<TxnForm> {
                   selected: {_kind},
                   onSelectionChanged: (s) => setState(() {
                     _kind = s.first;
-                    if (_kind != 'expense') _split = false;
+                    if (_kind == 'transfer') _split = false;
                     final c = app.category(_categoryId);
                     if (c != null && !app.categoriesFor(_kind).contains(c)) _categoryId = '';
                   }),
@@ -493,7 +493,7 @@ class _TxnFormState extends State<TxnForm> {
                     label: const Text('Zeile hinzufügen'),
                   ),
                 ],
-                if (_kind == 'expense' && !_editing)
+                if (_kind != 'transfer' && !_editing)
                   SwitchListTile(
                     value: _split,
                     onChanged: (v) => setState(() => _split = v),

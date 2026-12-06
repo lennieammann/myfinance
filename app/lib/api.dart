@@ -124,6 +124,31 @@ class Api {
     if (res.statusCode >= 400) throw ApiException(res.statusCode, 'Beleg konnte nicht hochgeladen werden (${res.statusCode}).');
   }
 
+  /// Datensatz mit Datei anlegen (z. B. Lohnabrechnung).
+  Future<Map<String, dynamic>> createWithFile(
+      String collection, Map<String, String> fields, String fileField, List<int> bytes, String filename) async {
+    final req = http.MultipartRequest('POST', _uri('/api/collections/$collection/records'));
+    if (token != null) req.headers['Authorization'] = token!;
+    req.fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes(fileField, bytes, filename: filename));
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+    } catch (_) {
+      throw ApiException(0, 'Server nicht erreichbar. Bitte Internetverbindung prüfen.');
+    }
+    final text = utf8.decode(res.bodyBytes);
+    if (res.statusCode >= 400) {
+      var msg = 'Hochladen fehlgeschlagen (${res.statusCode})';
+      try {
+        final d = jsonDecode(text);
+        if (d is Map && d['message'] is String) msg = d['message'] as String;
+      } catch (_) {}
+      throw ApiException(res.statusCode, msg);
+    }
+    return Map<String, dynamic>.from(jsonDecode(text) as Map);
+  }
+
   String fileUrl(String collection, String id, String filename, {bool thumb = false}) {
     final base = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
     return '$base/api/files/$collection/$id/$filename${thumb ? '?thumb=300x300' : ''}';
