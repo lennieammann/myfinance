@@ -1,0 +1,75 @@
+name: App und Server bauen
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "server/**", ".github/workflows/build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Projekt vorbereiten
+        run: bash app/ci/prepare.sh
+      - name: Abhängigkeiten
+        working-directory: app
+        run: flutter pub get
+      - name: Code prüfen
+        working-directory: app
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Web-App bauen
+        working-directory: app
+        run: flutter build web --release
+      - name: Android-APK bauen
+        working-directory: app
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: app/build/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myfinance-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+
+  image:
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: server/pb_public
+      - uses: actions/download-artifact@v4
+        with:
+          name: myfinance-apk
+          path: server/pb_public/download
+      - name: APK umbenennen
+        run: mv server/pb_public/download/app-release.apk server/pb_public/download/myfinance.apk
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: server
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/myfinance-server:latest
+            ghcr.io/${{ github.repository_owner }}/myfinance-server:${{ github.sha }}
