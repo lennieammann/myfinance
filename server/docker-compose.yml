@@ -1,0 +1,13 @@
+name: myfinance
+
+services:
+  myfinance:
+    image: ghcr.io/lennieammann/myfinance-server:latest
+    container_name: myfinance
+    restart: unless-stopped
+    ports:
+      - "8095:8090"
+    volumes:
+      - /DATA/AppData/myfinance/pb_data:/pb/pb_data
+    environment:
+      - TZ=Europe/Zurich
