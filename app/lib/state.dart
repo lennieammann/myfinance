@@ -330,7 +330,7 @@ class AppState extends ChangeNotifier {
   List<Kategorie> categoriesFor(String kind) {
     final allowed = switch (kind) {
       'income' => {'income'},
-      'expense' => {'expense', 'saving', 'deduction'},
+      'expense' => {'expense', 'saving'}, // Lohnabzüge nur über die Lohnabrechnung
       _ => {'saving', 'expense', 'income'},
     };
     return categories.where((c) => c.parentId.isNotEmpty && !c.archived && allowed.contains(c.kind)).toList();
@@ -360,6 +360,7 @@ class AppState extends ChangeNotifier {
     List<int>? receiptBytes,
     String receiptName = 'beleg.jpg',
     bool reload = true,
+    bool rememberAccount = true,
   }) async {
     final body = <String, dynamic>{
       'kind': kind,
@@ -374,7 +375,7 @@ class AppState extends ChangeNotifier {
       'share_mode': shareMode,
       'group_id': groupId,
     };
-    await prefs.setString('lastAccount', accountId);
+    if (rememberAccount) await prefs.setString('lastAccount', accountId);
     if (id != null && id.startsWith('local-')) {
       // Noch nicht synchronisierte Buchung ändern
       final cid = id.substring(6);
@@ -427,6 +428,7 @@ class AppState extends ChangeNotifier {
       isPrivate: t.isPrivate,
       shareMode: t.shareMode,
       groupId: t.groupId,
+      rememberAccount: false,
     );
   }
 
@@ -614,6 +616,7 @@ class AppState extends ChangeNotifier {
         note: it.$1,
         groupId: group,
         reload: false,
+        rememberAccount: false,
       );
     }
     await api.post('/api/myfinance/payslip-rules', {

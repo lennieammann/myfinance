@@ -162,6 +162,19 @@ class AccountsTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
+          Card(
+            margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                Expanded(child: Text('Total aller Konten (CHF)', style: theme.textTheme.titleMedium)),
+                Money(
+                  app.activeAccounts.where((a) => a.currency == 'CHF').fold<int>(0, (s, a) => s + (app.balances[a.id] ?? 0)),
+                  style: theme.textTheme.titleLarge,
+                ),
+              ]),
+            ),
+          ),
           for (final g in order) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
@@ -231,7 +244,9 @@ class TxnList extends StatelessWidget {
     }
     final children = <Widget>[];
     DateTime? lastDay;
+    final shownGroups = <String>{};
     for (final t in txns) {
+      if (t.groupId.isNotEmpty && shownGroups.contains(t.groupId)) continue;
       if (lastDay == null || t.date != lastDay) {
         lastDay = t.date;
         children.add(Padding(
@@ -239,11 +254,62 @@ class TxnList extends StatelessWidget {
           child: Text(longDayLabel(t.date), style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary)),
         ));
       }
+      if (t.groupId.isNotEmpty) {
+        final parts = txns.where((x) => x.groupId == t.groupId).toList();
+        if (parts.length > 1) {
+          shownGroups.add(t.groupId);
+          children.add(_GroupTile(parts: parts, accountId: accountId));
+          continue;
+        }
+      }
       children.add(_TxnTile(t: t, accountId: accountId));
     }
     return RefreshIndicator(
       onRefresh: app.loadAll,
       child: ListView(padding: const EdgeInsets.only(bottom: 96), children: children),
+    );
+  }
+}
+
+/// Zusammengehörende Buchungen (Lohnabrechnung, Aufteilung) als eine Zeile.
+class _GroupTile extends StatelessWidget {
+  final List<Txn> parts;
+  final String? accountId;
+  const _GroupTile({required this.parts, this.accountId});
+
+  int _value(Txn t) => accountId != null ? t.effectOn(accountId!) : (t.kind == 'income' ? t.amount : -t.amount);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final first = parts.first;
+    final sum = parts.fold<int>(0, (s, t) => s + _value(t));
+    final color = sum >= 0 ? Colors.green.shade700 : theme.colorScheme.error;
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: theme.colorScheme.surfaceContainerHighest,
+        child: Icon(Icons.layers_outlined, color: color, size: 20),
+      ),
+      title: Text(first.payee.isNotEmpty ? first.payee : 'Aufgeteilte Buchung', overflow: TextOverflow.ellipsis),
+      subtitle: Text('${parts.length} Positionen · ${app.account(first.accountId)?.label ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Money(sum, sign: true, color: color),
+      onTap: () => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (ctx) => SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.7,
+          child: ListView(children: [
+            ListTile(
+              title: Text(first.payee.isNotEmpty ? first.payee : 'Aufgeteilte Buchung', style: theme.textTheme.titleLarge),
+              subtitle: Text(dayLabel(first.date)),
+              trailing: Money(sum, sign: true, color: color, style: theme.textTheme.titleMedium),
+            ),
+            const Divider(),
+            for (final t in parts) _TxnTile(t: t, accountId: accountId),
+          ]),
+        ),
+      ),
     );
   }
 }

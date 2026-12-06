@@ -506,6 +506,7 @@ class _TxnFormState extends State<TxnForm> {
                   }),
                 ),
                 const SizedBox(height: 24),
+                Text('CHF', textAlign: TextAlign.center, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                 if (!_split)
                   TextField(
                     controller: _amount,
@@ -514,7 +515,7 @@ class _TxnFormState extends State<TxnForm> {
                     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r"[0-9.,'’]"))],
                     textAlign: TextAlign.center,
                     style: theme.textTheme.displaySmall?.copyWith(color: kindColor),
-                    decoration: const InputDecoration(hintText: '0.00', prefixText: 'CHF  ', border: InputBorder.none),
+                    decoration: const InputDecoration(hintText: '0.00', border: InputBorder.none),
                   )
                 else
                   Center(child: Money(splitTotal, style: theme.textTheme.displaySmall, color: kindColor)),
