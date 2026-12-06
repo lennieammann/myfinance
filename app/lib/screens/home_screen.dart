@@ -459,7 +459,7 @@ class SettingsTab extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('myFinance 0.6', textAlign: TextAlign.center),
+          child: Text('myFinance 0.6.2', textAlign: TextAlign.center),
         ),
       ],
     );

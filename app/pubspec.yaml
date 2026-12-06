@@ -1,7 +1,7 @@
 name: myfinance
 description: myFinance – Finanz-App für Lennie und Ilenia
 publish_to: none
-version: 0.6.0+6
+version: 0.6.2+8
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
