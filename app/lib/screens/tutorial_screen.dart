@@ -45,6 +45,16 @@ const _pages = [
     ['Das Auge oben rechts blendet alle Beträge aus – praktisch, wenn jemand mitschaut.', 'Gelöscht? Unten erscheint kurz «Rückgängig».'],
   ),
   _Page(
+    Icons.document_scanner_outlined,
+    'Quittungen und Rechnungen scannen',
+    'Beim Erfassen einer Buchung oben «Quittung oder Rechnung scannen» antippen. Bei Quittungen füllt myFinance Betrag, Datum und Händler aus. '
+        'QR-Rechnungen landen unter Planen → Rechnungen als offene Rechnung.',
+    [
+      'Tipp fürs Foto: Quittung flach hinlegen, gut beleuchtet, ganz im Bild.',
+      'Nach dem Bezahlen im E-Banking in der Rechnung auf «Bezahlt» tippen – die Ausgabe wird gebucht.',
+    ],
+  ),
+  _Page(
     Icons.receipt_long_outlined,
     'Lohnabrechnung',
     'Lade deine Swissport-Lohnabrechnung als PDF hoch. myFinance liest Grundlohn, Zulagen, De-Icing und Abzüge aus und bucht alles mit einem Tipp.',

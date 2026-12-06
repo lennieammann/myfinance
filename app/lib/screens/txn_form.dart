@@ -8,8 +8,10 @@ import 'package:image_picker/image_picker.dart';
 import '../calc.dart';
 import '../format.dart';
 import '../models.dart';
+import '../scan_picker.dart';
 import '../state.dart';
 import '../widgets.dart';
+import 'invoices_screen.dart';
 
 class _SplitRow {
   String categoryId = '';
@@ -203,6 +205,53 @@ class _TxnFormState extends State<TxnForm> {
   Future<void> _pickDate() async {
     final d = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime(2020), lastDate: DateTime(2100));
     if (d != null) setState(() => _date = dateOnly(d));
+  }
+
+  /// Quittung fotografieren und Felder automatisch ausfüllen.
+  Future<void> _scan() async {
+    final file = await pickScanFile(context);
+    if (file == null) return;
+    setState(() => _busy = true);
+    try {
+      final (docId, p) = await app.scanDocument(file.$1, file.$2);
+      if (p['kind'] == 'invoice') {
+        await app.loadAll();
+        final doc = app.documents.where((d) => d.id == docId).firstOrNull;
+        if (doc != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Das ist eine Rechnung – sie wurde unter «Offene Rechnungen» abgelegt.')));
+          await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => InvoiceDetail(doc: doc), fullscreenDialog: true));
+        }
+        return;
+      }
+      // Quittung: Werte übernehmen, Foto als Beleg anhängen, Zwischendatei löschen
+      await app.deleteDocument(docId, reload: false);
+      final amount = p['amount'] is num ? (p['amount'] as num).round() : 0;
+      final merchant = (p['merchant'] ?? '').toString();
+      final date = (p['date'] ?? '').toString();
+      setState(() {
+        _kind = 'expense';
+        _split = false;
+        if (amount > 0) _amount.text = rappenToInput(amount);
+        if (date.length == 10) _date = parsePbDate(date);
+        if (merchant.isNotEmpty) _payee.text = merchant;
+        final c = app.categoryForPayee(merchant, 'expense');
+        if (c != null) {
+          _categoryId = c;
+          _autoCategory = true;
+        }
+        _receiptBytes = Uint8List.fromList(file.$1);
+        _receiptName = file.$2;
+      });
+      if (mounted) {
+        showError(context, amount > 0
+            ? 'Quittung gelesen – bitte Betrag, Datum und Kategorie kurz prüfen.'
+            : 'Betrag konnte nicht gelesen werden – bitte von Hand ergänzen.');
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _pickReceipt() async {
@@ -429,6 +478,16 @@ class _TxnFormState extends State<TxnForm> {
                           ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (!_editing) ...[
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _scan,
+                    icon: _busy
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.document_scanner_outlined),
+                    label: const Text('Quittung oder Rechnung scannen'),
                   ),
                   const SizedBox(height: 12),
                 ],

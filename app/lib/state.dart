@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
   List<Template> templates = [];
   List<Reserve> reserves = [];
   List<Map<String, dynamic>> payslips = [];
+  List<Document> documents = [];
 
   /// Offline erfasste Buchungen, die noch an den Server gehen.
   List<Map<String, dynamic>> pending = [];
@@ -212,6 +213,7 @@ class AppState extends ChangeNotifier {
     templates = rows('templates').map(Template.fromJson).toList();
     reserves = rows('reserves').map(Reserve.fromJson).toList();
     payslips = rows('payslips');
+    documents = rows('documents').map(Document.fromJson).toList();
     balances = {
       for (final b in rows('balances')) b['id'].toString(): ((b['balance'] ?? 0) as num).round(),
     };
@@ -259,6 +261,7 @@ class AppState extends ChangeNotifier {
           api.list('templates', sort: 'sort,name'),
           api.list('reserves', sort: 'sort'),
           api.list('payslips', sort: '-period,-created', limit: 60),
+          api.list('documents', sort: 'due_date,-created', filter: "kind = 'invoice'", limit: 300),
         ]);
         raw['accounts'] = results[0];
         raw['categories'] = results[1];
@@ -269,6 +272,7 @@ class AppState extends ChangeNotifier {
         raw['templates'] = results[6];
         raw['reserves'] = results[7];
         raw['payslips'] = results[8];
+        raw['documents'] = results[9];
       }
       _apply(raw);
       offline = false;
@@ -617,5 +621,68 @@ class AppState extends ChangeNotifier {
     });
     await api.update('payslips', payslipId, {'group_id': group});
     await loadAll();
+  }
+
+  // ---------- Quittungen und Rechnungen ----------
+
+  List<Document> get openInvoices => documents.where((d) => d.kind == 'invoice' && d.status == 'open').toList()
+    ..sort((a, b) => (a.dueDate ?? DateTime(2100)).compareTo(b.dueDate ?? DateTime(2100)));
+
+  /// Datei hochladen und auslesen. Gibt Dokument-ID und erkannte Daten zurück.
+  Future<(String, Map<String, dynamic>)> scanDocument(List<int> bytes, String filename) async {
+    final rec = await api.createWithFile(
+      'documents',
+      {'household': household!['id'].toString(), 'created_by': userId},
+      'file',
+      bytes,
+      filename,
+    );
+    final id = rec['id'].toString();
+    final parsed = await api.post('/api/myfinance/scan/$id');
+    return (id, Map<String, dynamic>.from(parsed as Map));
+  }
+
+  Future<void> updateDocument(String id, Map<String, dynamic> body, {bool reload = true}) async {
+    await api.update('documents', id, body);
+    if (reload) await loadAll();
+  }
+
+  Future<void> deleteDocument(String id, {bool reload = true}) async {
+    await api.remove('documents', id);
+    if (reload) await loadAll();
+  }
+
+  /// Offene Rechnung als bezahlt markieren und die Ausgabe buchen.
+  Future<void> payInvoice(Document d, {required int amount, required String accountId, required String categoryId, required DateTime date}) async {
+    final rec = await api.create('transactions', {
+      'household': household!['id'],
+      'kind': 'expense',
+      'date': '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')} 00:00:00.000Z',
+      'amount': amount,
+      'account': accountId,
+      'category': categoryId,
+      'payee': d.creditor,
+      'note': [d.message, if (d.reference.isNotEmpty) 'Ref. ${d.reference}'].where((x) => x.isNotEmpty).join(' · '),
+      'private': d.isPrivate,
+      'created_by': userId,
+      'client_id': newGroupId(),
+    });
+    await api.update('documents', d.id, {
+      'status': 'paid',
+      'transaction': rec['id'],
+      'amount': amount,
+      'account': accountId,
+      'category': categoryId,
+    });
+    await prefs.setString('lastInvoiceAccount', accountId);
+    await loadAll();
+  }
+
+  /// Link zu einer geschützten Datei (gültig für einige Minuten).
+  Future<String> documentUrl(Document d) async {
+    final t = await api.post('/api/files/token');
+    final token = (t as Map)['token'].toString();
+    final base = api.baseUrl.endsWith('/') ? api.baseUrl.substring(0, api.baseUrl.length - 1) : api.baseUrl;
+    return '$base/api/files/documents/${d.id}/${d.file}?token=$token';
   }
 }

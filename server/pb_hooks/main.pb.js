@@ -279,3 +279,69 @@ routerAdd("POST", "/api/myfinance/payslip-rules", (e) => {
   e.app.save(hh);
   return e.json(200, { count: Object.keys(rules).length });
 }, $apis.requireAuth());
+
+// ---------- Quittung oder Rechnung auslesen ----------
+// Die App lädt die Datei in «documents» hoch und ruft dann diesen Endpunkt auf.
+routerAdd("POST", "/api/myfinance/scan/{id}", (e) => {
+  const scan = require(`${__hooks}/scan.js`);
+  const auth = e.auth;
+  const id = e.request.pathValue("id");
+  let rec;
+  try {
+    rec = e.app.findRecordById("documents", id);
+  } catch (_) {
+    return e.json(404, { message: "Dokument nicht gefunden." });
+  }
+  if (rec.getString("created_by") !== auth.id) return e.json(403, { message: "Keine Berechtigung." });
+
+  const col = e.app.findCollectionByNameOrId("documents");
+  const path = `${e.app.dataDir()}/storage/${col.id}/${rec.id}/${rec.getString("file")}`;
+  const isPdf = rec.getString("file").toLowerCase().endsWith(".pdf");
+  const tmp = `${$os.tempDir()}/myfinance_scan_${rec.id}`;
+  $os.mkdirAll(tmp, 0o755);
+
+  function run(name, ...args) {
+    try { return toString($os.cmd(name, ...args).output()); } catch (_) { return ""; }
+  }
+
+  let image = path;
+  let text = "";
+  if (isPdf) {
+    text = run("pdftotext", "-layout", "-f", "1", "-l", "2", path, "-");
+    run("pdftoppm", "-r", "200", "-png", "-f", "1", "-l", "1", "-singlefile", path, `${tmp}/page`);
+    image = `${tmp}/page.png`;
+  }
+
+  // 1. QR-Rechnung?
+  const qr = run("zbarimg", "--raw", "-q", "-Sbinary", image);
+  let result = null;
+  const spc = qr.indexOf("SPC");
+  if (spc >= 0) result = scan.parseQrBill(qr.slice(spc).trim());
+
+  // 2. Text (PDF-Text oder Texterkennung)
+  if (text.trim().length < 20) text = run("tesseract", image, "-", "-l", "deu", "--psm", "4");
+  if (result) {
+    result.due_date = scan.findDueDate(text);
+  } else {
+    result = scan.parseReceipt(text);
+    // Rechnung ohne QR-Code, aber mit Zahlungsfrist
+    const due = scan.findDueDate(text);
+    if (due) { result.kind = "invoice"; result.due_date = due; result.creditor = result.merchant; }
+  }
+  result.text_found = text.trim().length > 0;
+  try { $os.removeAll(tmp); } catch (_) {}
+
+  rec.set("kind", result.kind);
+  rec.set("parsed", result);
+  if (result.amount) rec.set("amount", result.amount);
+  if (result.kind === "invoice") {
+    rec.set("status", "open");
+    rec.set("creditor", result.creditor || "");
+    rec.set("iban", result.iban || "");
+    rec.set("reference", result.reference || "");
+    rec.set("message", result.message || "");
+    if (result.due_date) rec.set("due_date", result.due_date + " 00:00:00.000Z");
+  }
+  e.app.save(rec);
+  return e.json(200, result);
+}, $apis.requireAuth());

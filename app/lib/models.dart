@@ -230,3 +230,42 @@ class Reserve {
     return (amountYear * (12 - monthsUntilDue) / 12).round();
   }
 }
+
+class Document {
+  final String id;
+  final String kind; // receipt, invoice
+  final String status; // open, paid
+  final String file;
+  final int amount;
+  final String creditor;
+  final String iban;
+  final String reference;
+  final String message;
+  final DateTime? dueDate;
+  final String categoryId;
+  final String accountId;
+  final String transactionId;
+  final bool isPrivate;
+  final String createdBy;
+  final DateTime created;
+
+  Document.fromJson(Map<String, dynamic> j)
+      : id = _s(j, 'id'),
+        kind = _s(j, 'kind'),
+        status = _s(j, 'status'),
+        file = _s(j, 'file'),
+        amount = _i(j, 'amount'),
+        creditor = _s(j, 'creditor'),
+        iban = _s(j, 'iban'),
+        reference = _s(j, 'reference'),
+        message = _s(j, 'message'),
+        dueDate = _s(j, 'due_date').isEmpty ? null : parsePbDate(_s(j, 'due_date')),
+        categoryId = _s(j, 'category'),
+        accountId = _s(j, 'account'),
+        transactionId = _s(j, 'transaction'),
+        isPrivate = _b(j, 'private'),
+        createdBy = _s(j, 'created_by'),
+        created = parsePbDate(_s(j, 'created'));
+
+  bool get isPdf => file.toLowerCase().endsWith('.pdf');
+}

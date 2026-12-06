@@ -6,6 +6,7 @@ import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'budgets_screen.dart';
+import 'invoices_screen.dart';
 import 'recurring_screen.dart';
 import 'reserves_screen.dart';
 import 'shared_screen.dart';
@@ -57,6 +58,23 @@ class _OverviewTabState extends State<OverviewTab> {
           if (app.prefs.getBool('checklistHidden') != true) _StartChecklist(onHide: () async {
             await app.prefs.setBool('checklistHidden', true);
             setState(() {});
+          }),
+          if (app.openInvoices.isNotEmpty) Builder(builder: (context) {
+            final open = app.openInvoices;
+            final next = open.first;
+            final today = dateOnly(DateTime.now());
+            final overdue = open.where((d) => d.dueDate != null && d.dueDate!.isBefore(today)).length;
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              color: overdue > 0 ? theme.colorScheme.errorContainer : null,
+              child: ListTile(
+                leading: Icon(overdue > 0 ? Icons.priority_high : Icons.description_outlined),
+                title: Text('${open.length} offene Rechnung${open.length == 1 ? '' : 'en'}${overdue > 0 ? ', $overdue überfällig' : ''}'),
+                subtitle: Text(next.dueDate == null ? next.creditor : 'nächste: ${next.creditor}, fällig ${dayLabel(next.dueDate!)}'),
+                trailing: Money(open.fold<int>(0, (s, d) => s + d.amount)),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InvoicesScreen())),
+              ),
+            );
           }),
           Row(
             children: [

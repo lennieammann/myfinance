@@ -13,6 +13,7 @@ import 'planning_screens.dart';
 import 'recurring_screen.dart';
 import 'reserves_screen.dart';
 import 'shared_screen.dart';
+import 'invoices_screen.dart';
 import 'payslip_screen.dart';
 import 'stats_screen.dart';
 import 'tutorial_screen.dart';
@@ -384,7 +385,7 @@ class SettingsTab extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('myFinance 0.5', textAlign: TextAlign.center),
+          child: Text('myFinance 0.6', textAlign: TextAlign.center),
         ),
       ],
     );
@@ -403,6 +404,7 @@ class PlanTab extends StatelessWidget {
     final activeRec = app.recurring.where((r) => r.active).length;
     final sections = <(String, List<(IconData, String, String, Widget)>)>[
       ('Monatlich', [
+        (Icons.description_outlined, 'Rechnungen', app.openInvoices.isEmpty ? 'Foto oder PDF erfassen' : '${app.openInvoices.length} offen', const InvoicesScreen()),
         (Icons.payments_outlined, 'Lohntag', 'Lohn erfassen, Daueraufträge prüfen', const PaydayScreen()),
         (Icons.receipt_long_outlined, 'Lohnabrechnung', 'PDF hochladen und buchen', const PayslipScreen()),
         (Icons.donut_large_outlined, 'Budgets', app.budgets.isEmpty ? 'Noch keine – jetzt einrichten' : '${app.budgets.length} Budgets', const BudgetsScreen()),
