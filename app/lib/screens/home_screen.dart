@@ -9,6 +9,7 @@ import '../widgets.dart';
 import 'account_screen.dart';
 import 'overview_tab.dart';
 import 'budgets_screen.dart';
+import 'categories_screen.dart';
 import 'planning_screens.dart';
 import 'recurring_screen.dart';
 import 'reserves_screen.dart';
@@ -361,6 +362,13 @@ class SettingsTab extends StatelessWidget {
           subtitle: const Text('Alle Beträge ausblenden'),
           value: app.discreet,
           onChanged: (_) => app.toggleDiscreet(),
+        ),
+        ListTile(
+          leading: const Icon(Icons.category_outlined),
+          title: const Text('Kategorien verwalten'),
+          subtitle: const Text('Anlegen, umbenennen, ausblenden'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CategoriesScreen())),
         ),
         SwitchListTile(
           secondary: const Icon(Icons.tag),

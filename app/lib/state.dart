@@ -685,4 +685,15 @@ class AppState extends ChangeNotifier {
     final base = api.baseUrl.endsWith('/') ? api.baseUrl.substring(0, api.baseUrl.length - 1) : api.baseUrl;
     return '$base/api/files/documents/${d.id}/${d.file}?token=$token';
   }
+
+  // ---------- Kategorien verwalten ----------
+
+  Future<void> saveCategory(String? id, Map<String, dynamic> body) async {
+    if (id == null) {
+      await api.create('categories', {...body, 'household': household!['id']});
+    } else {
+      await api.update('categories', id, body);
+    }
+    await loadAll();
+  }
 }

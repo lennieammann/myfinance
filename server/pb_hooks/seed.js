@@ -76,6 +76,18 @@ module.exports = {
       ["12.2", "Pensionskasse", "fixed"],
       ["12.3", "Übrige Lohnabzüge", "fixed"],
     ]},
+    { code: "13", name: "Bildung", kind: "expense", children: [
+      ["13.1", "Ausbildung / Studium (z. B. HF)", "fixed"],
+      ["13.2", "Kurse & Weiterbildung", "variable"],
+      ["13.3", "Bücher & Lernmaterial", "variable"],
+      ["13.4", "Prüfungs- & Anmeldegebühren", "variable"],
+    ]},
+    { code: "14", name: "Diverses", kind: "expense", children: [
+      ["14.1", "Geschenke", "variable"],
+      ["14.2", "Spenden", "variable"],
+      ["14.3", "Bank- & Kartengebühren", "variable"],
+      ["14.4", "Vereine & Mitgliedschaften", "fixed"],
+    ]},
   ],
 
   accounts: [
