@@ -120,3 +120,13 @@ routerAdd("POST", "/api/myfinance/run-recurring", (e) => {
   const n = require(`${__hooks}/lib.js`).runRecurring(e.app, body.until);
   return e.json(200, { created: n });
 }, $apis.requireSuperuserAuth());
+
+// ---------- Web-App immer frisch laden ----------
+// Ohne diesen Header zeigt der Browser nach einem Update oft noch die alte Version.
+routerUse((e) => {
+  const path = e.request.url.path;
+  if (!path.startsWith("/api/") && !path.startsWith("/_/")) {
+    e.response.header().set("Cache-Control", "no-cache");
+  }
+  return e.next();
+});
