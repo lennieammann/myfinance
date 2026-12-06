@@ -37,8 +37,8 @@ Bei jedem Push auf `main` baut GitHub automatisch das Server-Image `ghcr.io/lenn
 
 1. **Image freigeben:** Auf GitHub unter *Profil → Packages → myfinance-server → Package settings* die Sichtbarkeit auf *Public* stellen. Das Image enthält nur Programmcode, keine Finanzdaten. Wer es lieber privat lässt, meldet sich auf dem Server einmalig mit `docker login ghcr.io` an.
 2. **Container anlegen:** In CasaOS *App Store → Custom Install → Import* öffnen und den Inhalt von `server/docker-compose.yml` einfügen. Daten liegen danach in `/DATA/AppData/myfinance/pb_data`.
-3. **Adresse:** Im Cloudflare-Dashboard beim bestehenden Tunnel einen *Public Hostname* `finanzen.lennieammann.ch` anlegen, Dienst `http://<Server-IP>:8095`.
-4. **Admin anlegen:** Beim ersten Start schreibt PocketBase einen Link zum Anlegen des Admin-Kontos ins Container-Log (CasaOS: App → *Logs*). Link öffnen, Admin anlegen. Das Admin-Dashboard liegt unter `https://finanzen.lennieammann.ch/_/`.
+3. **Adresse:** Im Cloudflare-Dashboard beim bestehenden Tunnel einen *Public Hostname* `finance.lennieammann.ch` anlegen, Dienst `http://<Server-IP>:8095`.
+4. **Admin anlegen:** Beim ersten Start schreibt PocketBase einen Link zum Anlegen des Admin-Kontos ins Container-Log (CasaOS: App → *Logs*). Link öffnen, Admin anlegen. Das Admin-Dashboard liegt unter `https://finance.lennieammann.ch/_/`.
 5. **Backup:** Im Dashboard unter *Settings → Backups* ein tägliches automatisches Backup einschalten.
 
 ## Lokal testen
