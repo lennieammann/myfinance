@@ -22,7 +22,7 @@ class AppState extends ChangeNotifier {
 
   Map<String, dynamic>? household;
   List<Account> accounts = [];
-  List<Category> categories = [];
+  List<Kategorie> categories = [];
   Map<String, int> balances = {};
   List<Txn> txns = [];
 
@@ -134,7 +134,7 @@ class AppState extends ChangeNotifier {
           api.get('/api/myfinance/balances'),
         ]);
         accounts = (results[0] as List<Map<String, dynamic>>).map(Account.fromJson).toList();
-        categories = (results[1] as List<Map<String, dynamic>>).map(Category.fromJson).toList();
+        categories = (results[1] as List<Map<String, dynamic>>).map(Kategorie.fromJson).toList();
         txns = (results[2] as List<Map<String, dynamic>>).map(Txn.fromJson).toList();
         balances = {
           for (final b in (results[3] as List)) (b as Map)['id'].toString(): ((b['balance'] ?? 0) as num).round(),
@@ -156,7 +156,7 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  Category? category(String id) {
+  Kategorie? category(String id) {
     for (final c in categories) {
       if (c.id == id) return c;
     }
@@ -166,7 +166,7 @@ class AppState extends ChangeNotifier {
   List<Account> get activeAccounts => accounts.where((a) => !a.archived).toList();
 
   /// Unterkategorien, passend zur Buchungsart.
-  List<Category> categoriesFor(String kind) {
+  List<Kategorie> categoriesFor(String kind) {
     final allowed = switch (kind) {
       'income' => {'income'},
       'expense' => {'expense', 'saving'},

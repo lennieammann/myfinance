@@ -37,7 +37,7 @@ class Account {
   String get label => ownerName.isEmpty ? name : '$name · $ownerName';
 }
 
-class Category {
+class Kategorie {
   final String id;
   final String code;
   final String name;
@@ -46,7 +46,7 @@ class Category {
   final int sort;
   final bool archived;
 
-  Category.fromJson(Map<String, dynamic> j)
+  Kategorie.fromJson(Map<String, dynamic> j)
       : id = _s(j, 'id'),
         code = _s(j, 'code'),
         name = _s(j, 'name'),
