@@ -42,11 +42,13 @@ class _PayslipScreenState extends State<PayslipScreen> {
   }
 
   Future<void> _upload() async {
-    final result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], withData: true);
-    if (result == null || result.files.isEmpty) return;
-    final file = result.files.first;
-    final bytes = file.bytes;
-    if (bytes == null) {
+    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
+    if (files.isEmpty) return;
+    final file = files.first;
+    final List<int> bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (_) {
       if (mounted) showError(context, 'Die Datei konnte nicht gelesen werden.');
       return;
     }
