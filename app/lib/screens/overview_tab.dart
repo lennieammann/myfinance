@@ -6,6 +6,9 @@ import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'budgets_screen.dart';
+import 'recurring_screen.dart';
+import 'reserves_screen.dart';
+import 'shared_screen.dart';
 import 'stats_screen.dart';
 
 const monthNames = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -51,6 +54,10 @@ class _OverviewTabState extends State<OverviewTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
+          if (app.prefs.getBool('checklistHidden') != true) _StartChecklist(onHide: () async {
+            await app.prefs.setBool('checklistHidden', true);
+            setState(() {});
+          }),
           Row(
             children: [
               IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
@@ -130,7 +137,10 @@ class _OverviewTabState extends State<OverviewTab> {
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
+                    if (b.ratio >= 0.8)
+                      Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.warning_amber, size: 16, color: budgetColor(context, b.ratio))),
                     Expanded(child: Text(app.category(b.budget.categoryId)?.label ?? '?', overflow: TextOverflow.ellipsis)),
+                    Text('${(b.ratio * 100).round()} %  ', style: theme.textTheme.bodySmall),
                     Money(b.spent, color: budgetColor(context, b.ratio)),
                     const Text(' / '),
                     Money(b.budget.amount),
@@ -212,6 +222,55 @@ class _Stat extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// Start-Checkliste bis alles für den 1. Januar eingerichtet ist.
+class _StartChecklist extends StatelessWidget {
+  final VoidCallback onHide;
+  const _StartChecklist({required this.onHide});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final own = app.accounts.where((a) => a.ownerId == app.userId || a.ownerName == 'Gemeinsam');
+    final members = ((app.household?['members'] as List?) ?? const []).length;
+    final items = <(bool, String, String, Widget?)>[
+      (own.where((a) => a.openingBalance != 0).length >= 2, 'Startsalden eintragen', 'Tab Konten → Konto antippen → ⋮ → Startsaldo', null),
+      ((app.profiles[app.userName]?['net'] ?? 0) > 0, 'Einkommen erfassen', 'Nettolohn und Anzahl Löhne', const SharedScreen()),
+      (app.recurring.isNotEmpty, 'Daueraufträge erfassen', 'z. B. Hauptkonto → RS Rechnungen', const RecurringScreen()),
+      (app.reserves.isNotEmpty, 'Rückstellungen übernehmen', 'Ein Tipp übernimmt alle Posten aus der Master-Datei', const ReservesScreen()),
+      (app.budgets.isNotEmpty, 'Budgets festlegen', 'z. B. Lebensmittel, Restaurants, Freizeit', const BudgetsScreen()),
+      (members > 1, 'Ilenia hinzufügen', 'Gemeinsam → Person hinzufügen', const SharedScreen()),
+    ];
+    final done = items.where((i) => i.$1).length;
+    if (done == items.length) return const SizedBox.shrink();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text('Startklar für den 1. Januar ($done/${items.length})', style: theme.textTheme.titleMedium)),
+            TextButton(onPressed: onHide, child: const Text('Ausblenden')),
+          ]),
+          const SizedBox(height: 4),
+          ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: done / items.length, minHeight: 6)),
+          const SizedBox(height: 4),
+          for (final i in items)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(i.$1 ? Icons.check_circle : Icons.radio_button_unchecked, color: i.$1 ? Colors.green.shade700 : theme.colorScheme.outline),
+              title: Text(i.$2, style: i.$1 ? const TextStyle(decoration: TextDecoration.lineThrough) : null),
+              subtitle: i.$1 ? null : Text(i.$3),
+              trailing: i.$4 == null || i.$1 ? null : const Icon(Icons.chevron_right),
+              onTap: i.$4 == null || i.$1 ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => i.$4!)),
+            ),
+        ]),
       ),
     );
   }

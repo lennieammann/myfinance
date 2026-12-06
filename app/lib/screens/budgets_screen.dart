@@ -117,7 +117,10 @@ class BudgetsScreen extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           Row(children: [
+                            if (s.ratio >= 0.8)
+                              Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.warning_amber, size: 18, color: budgetColor(context, s.ratio))),
                             Expanded(child: Text(app.category(s.budget.categoryId)?.label ?? '?')),
+                            Text('${(s.ratio * 100).round()} %  ', style: theme.textTheme.bodySmall),
                             Money(s.spent, color: budgetColor(context, s.ratio)),
                             const Text(' / '),
                             Money(s.budget.amount),

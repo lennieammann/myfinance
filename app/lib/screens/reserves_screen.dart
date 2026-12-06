@@ -70,6 +70,8 @@ class ReservesScreen extends StatelessWidget {
                             Row(children: [const Expanded(child: Text('Soll')), Money(soll)]),
                             Row(children: [const Expanded(child: Text('Ist')), Money(ist)]),
                             Row(children: [
+                              Icon(gap >= 0 ? Icons.check_circle_outline : Icons.warning_amber, size: 18, color: color),
+                              const SizedBox(width: 4),
                               Expanded(child: Text(gap >= 0 ? 'Überdeckung' : 'Fehlbetrag', style: TextStyle(color: color))),
                               Money(gap, sign: true, color: color, style: theme.textTheme.titleMedium),
                             ]),

@@ -24,7 +24,7 @@ const _pages = [
     'Im Tab «Konten» siehst du alle Konten mit aktuellem Saldo, gruppiert nach Gemeinsam und Person.',
     [
       'Konto antippen → ⋮ → «Startsaldo bearbeiten», um den Saldo per 1. Januar einzutragen.',
-      'Die Kacheln oben führen direkt zu Daueraufträgen, Rückstellungen, Lohnabrechnung, Budgets und mehr.',
+      'Im Tab «Planen» findest du Lohntag, Lohnabrechnung, Budgets, Daueraufträge, Rückstellungen, Gemeinsam und Statistiken.',
     ],
   ),
   _Page(
@@ -32,6 +32,7 @@ const _pages = [
     'Buchung erfassen',
     'Mit «+ Buchung» erfasst du eine Ausgabe, Einnahme oder Umbuchung. Erfasse jede Ausgabe auf dem Konto, von dem sie bezahlt wurde.',
     [
+      'Händler eintippen: myFinance schlägt bekannte Händler vor und übernimmt die Kategorie der letzten Buchung.',
       'Vorlagen: häufige Buchungen über ⋮ → «Als Vorlage speichern», danach mit einem Tipp oben auswählen.',
       'Aufteilen: ein Einkauf oder ein Lohn auf mehrere Kategorien verteilen.',
       'Beleg: Quittung fotografieren und anhängen.',
@@ -41,7 +42,7 @@ const _pages = [
     Icons.lock_outline,
     'Privat und Diskret',
     'Grundsätzlich seht ihr beide alles. Mit dem Schalter «Privat» ist eine Buchung oder ein Konto nur für dich sichtbar.',
-    ['Das Auge oben rechts blendet alle Beträge aus – praktisch, wenn jemand mitschaut.'],
+    ['Das Auge oben rechts blendet alle Beträge aus – praktisch, wenn jemand mitschaut.', 'Gelöscht? Unten erscheint kurz «Rückgängig».'],
   ),
   _Page(
     Icons.receipt_long_outlined,

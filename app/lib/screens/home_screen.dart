@@ -55,7 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Übersicht', 'Konten', 'Buchungen', 'Einstellungen'];
+    const titles = ['Übersicht', 'Konten', 'Buchungen', 'Planen', 'Einstellungen'];
     return ListenableBuilder(listenable: app, builder: (context, _) {
       final theme = Theme.of(context);
       final Widget page = switch (_tab) {
@@ -65,6 +65,8 @@ class _HomeScreenState extends State<HomeScreen> {
         1 => AccountsTab(),
         // ignore: prefer_const_constructors
         2 => TxnSearchTab(),
+        // ignore: prefer_const_constructors
+        3 => PlanTab(),
         // ignore: prefer_const_constructors
         _ => SettingsTab(),
       };
@@ -112,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        floatingActionButton: _tab == 3
+        floatingActionButton: _tab >= 3
             ? null
             : FloatingActionButton.extended(onPressed: _newTxn, icon: const Icon(Icons.add), label: const Text('Buchung')),
         bottomNavigationBar: NavigationBar(
@@ -122,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
             NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Übersicht'),
             NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Konten'),
             NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Buchungen'),
+            NavigationDestination(icon: Icon(Icons.event_note_outlined), selectedIcon: Icon(Icons.event_note), label: 'Planen'),
             NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Einstellungen'),
           ],
         ),
@@ -157,8 +160,6 @@ class AccountsTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
-          // ignore: prefer_const_constructors
-          QuickTools(),
           for (final g in order) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
@@ -298,6 +299,40 @@ class _TxnTile extends StatelessWidget {
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key});
 
+  Future<void> _changePassword(BuildContext context) async {
+    final oldPw = TextEditingController();
+    final newPw = TextEditingController();
+    final newPw2 = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Passwort ändern'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: oldPw, obscureText: true, decoration: const InputDecoration(labelText: 'Bisheriges Passwort', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          TextField(controller: newPw, obscureText: true, decoration: const InputDecoration(labelText: 'Neues Passwort (mind. 10 Zeichen)', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          TextField(controller: newPw2, obscureText: true, decoration: const InputDecoration(labelText: 'Neues Passwort wiederholen', border: OutlineInputBorder())),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ändern')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (newPw.text.length < 10 || newPw.text != newPw2.text) {
+      if (context.mounted) showError(context, 'Das neue Passwort muss mindestens 10 Zeichen haben und zweimal gleich eingegeben werden.');
+      return;
+    }
+    try {
+      await app.changePassword(oldPw.text, newPw.text);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Passwort geändert.')));
+    } catch (e) {
+      if (context.mounted) showError(context, 'Passwort konnte nicht geändert werden. Stimmt das bisherige Passwort?');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -312,7 +347,27 @@ class SettingsTab extends StatelessWidget {
           title: Text((app.household?['name'] ?? '').toString()),
           subtitle: const Text('Haushalt'),
         ),
-        ListTile(leading: const Icon(Icons.dns_outlined), title: Text(app.server), subtitle: const Text('Server')),
+        ListTile(
+          leading: const Icon(Icons.key_outlined),
+          title: const Text('Passwort ändern'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _changePassword(context),
+        ),
+        const Divider(),
+        SwitchListTile(
+          secondary: const Icon(Icons.visibility_off_outlined),
+          title: const Text('Diskret-Modus'),
+          subtitle: const Text('Alle Beträge ausblenden'),
+          value: app.discreet,
+          onChanged: (_) => app.toggleDiscreet(),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.tag),
+          title: const Text('Kategorie-Nummern anzeigen'),
+          subtitle: const Text('z. B. «5.4 Treibstoff Arbeitsweg» wie in der Master-Datei'),
+          value: app.showCodes,
+          onChanged: (_) => app.toggleShowCodes(),
+        ),
         const Divider(),
         ListTile(
           leading: const Icon(Icons.school_outlined),
@@ -321,41 +376,7 @@ class SettingsTab extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => TutorialScreen.open(context),
         ),
-        ListTile(
-          leading: const Icon(Icons.receipt_long_outlined),
-          title: const Text('Lohnabrechnung hochladen'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayslipScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.people_outline),
-          title: const Text('Gemeinsam'),
-          subtitle: const Text('Ilenia, Aufteilung, Ausgleich'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SharedScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.bar_chart),
-          title: const Text('Statistiken und Export'),
-          subtitle: const Text('Excel, PowerPoint, PDF, CSV'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.repeat),
-          title: const Text('Daueraufträge'),
-          subtitle: Text('${app.recurring.where((r) => r.active).length} aktiv'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RecurringScreen())),
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.visibility_off_outlined),
-          title: const Text('Diskret-Modus'),
-          subtitle: const Text('Alle Beträge ausblenden'),
-          value: app.discreet,
-          onChanged: (_) => app.toggleDiscreet(),
-        ),
-        const Divider(),
+        ListTile(leading: const Icon(Icons.dns_outlined), title: Text(app.server), subtitle: const Text('Server')),
         ListTile(
           leading: const Icon(Icons.logout),
           title: const Text('Abmelden'),
@@ -363,59 +384,59 @@ class SettingsTab extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('myFinance 0.4 · Etappen 1–4', textAlign: TextAlign.center),
+          child: Text('myFinance 0.5', textAlign: TextAlign.center),
         ),
       ],
     );
   }
 }
 
+// ---------------- Planen ----------------
 
-// ---------------- Schnellzugriff ----------------
-
-class QuickTools extends StatelessWidget {
-  const QuickTools({super.key});
+class PlanTab extends StatelessWidget {
+  const PlanTab({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
     final activeRec = app.recurring.where((r) => r.active).length;
-    final tools = <(IconData, String, String, Widget)>[
-      (Icons.repeat, 'Daueraufträge', '$activeRec aktiv', const RecurringScreen()),
-      (Icons.savings_outlined, 'Rückstellungen', app.reserves.isEmpty ? 'einrichten' : '${app.reserves.length} Posten', const ReservesScreen()),
-      (Icons.event_note_outlined, 'Fälligkeiten', 'nächste 12 Monate', const CalendarScreen()),
-      (Icons.receipt_long_outlined, 'Lohnabrechnung', 'PDF hochladen', const PayslipScreen()),
-      (Icons.payments_outlined, 'Lohntag', 'Lohn und DAs prüfen', const PaydayScreen()),
-      (Icons.donut_large_outlined, 'Budgets', app.budgets.isEmpty ? 'einrichten' : '${app.budgets.length} Budgets', const BudgetsScreen()),
-      (Icons.people_outline, 'Gemeinsam', 'Ausgleich', const SharedScreen()),
+    final sections = <(String, List<(IconData, String, String, Widget)>)>[
+      ('Monatlich', [
+        (Icons.payments_outlined, 'Lohntag', 'Lohn erfassen, Daueraufträge prüfen', const PaydayScreen()),
+        (Icons.receipt_long_outlined, 'Lohnabrechnung', 'PDF hochladen und buchen', const PayslipScreen()),
+        (Icons.donut_large_outlined, 'Budgets', app.budgets.isEmpty ? 'Noch keine – jetzt einrichten' : '${app.budgets.length} Budgets', const BudgetsScreen()),
+      ]),
+      ('Fixkosten und Vorsorge', [
+        (Icons.repeat, 'Daueraufträge', '$activeRec aktiv', const RecurringScreen()),
+        (Icons.savings_outlined, 'Rückstellungen', app.reserves.isEmpty ? 'Noch keine – jetzt übernehmen' : '${app.reserves.length} Posten, Soll und Ist', const ReservesScreen()),
+        (Icons.event_note_outlined, 'Fälligkeitskalender', 'Jahresrechnungen der nächsten 12 Monate', const CalendarScreen()),
+      ]),
+      ('Gemeinsam und Auswertung', [
+        (Icons.people_outline, 'Gemeinsam', 'Einkommen, Aufteilung, Ausgleich', const SharedScreen()),
+        (Icons.bar_chart, 'Statistiken und Export', 'Jahresverlauf, Vorjahr, Excel, PowerPoint', const StatsScreen()),
+      ]),
     ];
-    return SizedBox(
-      height: 96,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-        children: [
-          for (final t in tools)
-            SizedBox(
-              width: 150,
-              child: Card(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => open(t.$4),
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(t.$1, size: 20),
-                      const SizedBox(height: 4),
-                      Text(t.$2, style: Theme.of(context).textTheme.labelLarge, overflow: TextOverflow.ellipsis),
-                      Text(t.$3, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
-                    ]),
-                  ),
-                ),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+      children: [
+        for (final sec in sections) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+            child: Text(sec.$1, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
+          ),
+          for (final t in sec.$2)
+            Card(
+              child: ListTile(
+                leading: CircleAvatar(child: Icon(t.$1, size: 20)),
+                title: Text(t.$2),
+                subtitle: Text(t.$3),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open(t.$4),
               ),
             ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -451,10 +472,7 @@ class _TxnSearchTabState extends State<TxnSearchTab> {
   }
 
   Future<void> _pickAccount() async {
-    final v = await pickFrom<String>(context, 'Konto', [
-      const PickOption('', 'Alle Konten'),
-      for (final a in app.activeAccounts) PickOption(a.id, a.name, group: a.ownerName),
-    ], selected: _accountId);
+    final v = await pickFrom<String>(context, 'Konto', accountOptions(emptyLabel: 'Alle Konten'), selected: _accountId);
     if (v != null) setState(() => _accountId = v);
   }
 

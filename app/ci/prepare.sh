@@ -31,3 +31,10 @@ for f in android/app/build.gradle.kts android/app/build.gradle; do
     fi
   fi
 done
+
+# Eigenes App-Symbol
+for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+  cp "ci/icons/ic_launcher_mipmap-$d.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+done
+cp ci/icons/Icon-192.png ci/icons/Icon-512.png ci/icons/Icon-maskable-192.png ci/icons/Icon-maskable-512.png web/icons/
+cp ci/icons/favicon.png web/favicon.png

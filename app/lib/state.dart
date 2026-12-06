@@ -20,6 +20,7 @@ class AppState extends ChangeNotifier {
   bool offline = false;
   String? error;
   bool discreet = false;
+  bool showCodes = false;
 
   Map<String, dynamic>? household;
   List<Account> accounts = [];
@@ -52,6 +53,7 @@ class AppState extends ChangeNotifier {
     }
     final s = AppState._(prefs, api);
     s.discreet = prefs.getBool('discreet') ?? false;
+    s.showCodes = prefs.getBool('showCodes') ?? false;
     try {
       final p = prefs.getString('pending');
       if (p != null) s.pending = (jsonDecode(p) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -122,6 +124,62 @@ class AppState extends ChangeNotifier {
     await prefs.remove('cache');
     await _saveAuth();
     notifyListeners();
+  }
+
+  Future<void> toggleShowCodes() async {
+    showCodes = !showCodes;
+    await prefs.setBool('showCodes', showCodes);
+    notifyListeners();
+  }
+
+  /// Zuletzt verwendete Kategorien dieser Person (für die Schnellauswahl).
+  List<Kategorie> recentCategories(String kind, {int max = 5}) {
+    final allowed = categoriesFor(kind).toSet();
+    final out = <Kategorie>[];
+    for (final t in txns) {
+      if (t.createdBy != userId || t.categoryId.isEmpty) continue;
+      final c = category(t.categoryId);
+      if (c == null || !allowed.contains(c) || out.contains(c)) continue;
+      out.add(c);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  /// Kategorie der letzten Buchung beim gleichen Händler.
+  String? categoryForPayee(String payee, String kind) {
+    final p = payee.trim().toLowerCase();
+    if (p.length < 2) return null;
+    for (final t in txns) {
+      if (t.kind == kind && t.categoryId.isNotEmpty && t.payee.trim().toLowerCase() == p) return t.categoryId;
+    }
+    return null;
+  }
+
+  /// Bekannte Händler, die mit [prefix] beginnen (für Vorschläge beim Tippen).
+  List<String> payeeSuggestions(String prefix, {int max = 4}) {
+    final p = prefix.trim().toLowerCase();
+    if (p.isEmpty) return [];
+    final out = <String>[];
+    for (final t in txns) {
+      final name = t.payee.trim();
+      if (name.isEmpty || !name.toLowerCase().startsWith(p) || name.toLowerCase() == p) continue;
+      if (out.any((o) => o.toLowerCase() == name.toLowerCase())) continue;
+      out.add(name);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  Future<void> changePassword(String oldPassword, String newPassword) async {
+    await api.patch('/api/collections/users/records/$userId', {
+      'oldPassword': oldPassword,
+      'password': newPassword,
+      'passwordConfirm': newPassword,
+    });
+    // Nach der Änderung ist die alte Anmeldung ungültig: neu anmelden
+    await api.login(userEmail, newPassword);
+    await _saveAuth();
   }
 
   Future<void> toggleDiscreet() async {
@@ -350,6 +408,23 @@ class AppState extends ChangeNotifier {
   String newGroupId() => _clientId();
 
   String receiptUrl(Txn t, {bool thumb = false}) => api.fileUrl('transactions', t.id, t.receipt, thumb: thumb);
+
+  /// Gelöschte Buchung wiederherstellen (Rückgängig).
+  Future<void> restoreTxn(Txn t) async {
+    await saveTxn(
+      kind: t.kind,
+      date: '${t.date.year.toString().padLeft(4, '0')}-${t.date.month.toString().padLeft(2, '0')}-${t.date.day.toString().padLeft(2, '0')} 00:00:00.000Z',
+      amount: t.amount,
+      accountId: t.accountId,
+      toAccountId: t.toAccountId,
+      categoryId: t.categoryId,
+      payee: t.payee,
+      note: t.note,
+      isPrivate: t.isPrivate,
+      shareMode: t.shareMode,
+      groupId: t.groupId,
+    );
+  }
 
   Future<void> deleteTxn(String id) async {
     if (id.startsWith('local-')) {

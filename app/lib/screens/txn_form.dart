@@ -37,6 +37,8 @@ class _TxnFormState extends State<TxnForm> {
   final _note = TextEditingController();
   bool _busy = false;
   bool _split = false;
+  bool _autoCategory = false; // Kategorie wurde aus dem Händler übernommen
+  List<String> _payeeSuggestions = [];
   final List<_SplitRow> _rows = [_SplitRow(), _SplitRow()];
   Uint8List? _receiptBytes;
   String _receiptName = 'beleg.jpg';
@@ -135,10 +137,7 @@ class _TxnFormState extends State<TxnForm> {
     );
   }
 
-  List<PickOption<String>> _accountOptions() => [
-        for (final a in app.activeAccounts)
-          PickOption(a.id, a.name, subtitle: a.bank, group: a.ownerName.isEmpty ? 'Weitere' : a.ownerName),
-      ];
+  List<PickOption<String>> _accountOptions() => accountOptions();
 
   Future<void> _pickAccount({required bool target}) async {
     final v = await pickFrom<String>(context, target ? 'Auf Konto' : 'Konto', _accountOptions(), selected: target ? _toAccountId : _accountId);
@@ -155,6 +154,7 @@ class _TxnFormState extends State<TxnForm> {
   Future<String?> _chooseCategory(String selected) {
     final options = <PickOption<String>>[
       if (_kind == 'transfer') const PickOption('', 'Keine Kategorie'),
+      for (final c in app.recentCategories(_kind)) PickOption(c.id, c.label, group: 'Zuletzt verwendet'),
       for (final c in app.categoriesFor(_kind)) PickOption(c.id, c.label, group: app.category(c.parentId)?.label),
     ];
     return pickFrom<String>(context, 'Kategorie', options, selected: selected);
@@ -162,7 +162,33 @@ class _TxnFormState extends State<TxnForm> {
 
   Future<void> _pickCategory() async {
     final v = await _chooseCategory(_categoryId);
-    if (v != null) setState(() => _categoryId = v);
+    if (v != null) {
+      setState(() {
+        _categoryId = v;
+        _autoCategory = false;
+      });
+    }
+  }
+
+  void _onPayeeChanged(String value) {
+    setState(() {
+      _payeeSuggestions = _editing ? [] : app.payeeSuggestions(value);
+      if (_kind == 'transfer' || _split) return;
+      if (_categoryId.isEmpty || _autoCategory) {
+        final c = app.categoryForPayee(value, _kind);
+        if (c != null) {
+          _categoryId = c;
+          _autoCategory = true;
+        }
+      }
+    });
+  }
+
+  void _usePayee(String name) {
+    _payee.text = name;
+    _payee.selection = TextSelection.collapsed(offset: name.length);
+    _onPayeeChanged(name);
+    setState(() => _payeeSuggestions = []);
   }
 
   Future<void> _pickShareMode() async {
@@ -335,22 +361,17 @@ class _TxnFormState extends State<TxnForm> {
   }
 
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Buchung löschen?'),
-        content: const Text('Die Buchung wird endgültig gelöscht.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Löschen')),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    final t = widget.txn!;
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
-      await app.deleteTxn(widget.txn!.id);
+      await app.deleteTxn(t.id);
       if (mounted) Navigator.of(context).pop(true);
+      messenger.showSnackBar(SnackBar(
+        content: const Text('Buchung gelöscht.'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(label: 'Rückgängig', onPressed: () => app.restoreTxn(t)),
+      ));
     } catch (e) {
       if (mounted) showError(context, e);
       if (mounted) setState(() => _busy = false);
@@ -439,6 +460,29 @@ class _TxnFormState extends State<TxnForm> {
                 else
                   Center(child: Money(splitTotal, style: theme.textTheme.displaySmall, color: kindColor)),
                 const SizedBox(height: 16),
+                TextField(
+                  controller: _payee,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: _onPayeeChanged,
+                  decoration: InputDecoration(
+                    labelText: _kind == 'income' ? 'Von (z. B. Swissport)' : 'Händler / Empfänger',
+                    prefixIcon: const Icon(Icons.storefront_outlined),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (_payeeSuggestions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final p in _payeeSuggestions) ActionChip(label: Text(p), onPressed: () => _usePayee(p)),
+                    ]),
+                  ),
+                if (_autoCategory)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Kategorie aus früheren Buchungen bei diesem Händler übernommen.', style: theme.textTheme.bodySmall),
+                  ),
+                const SizedBox(height: 16),
                 PickerField(
                   label: _kind == 'transfer' ? 'Von Konto' : 'Konto',
                   value: account?.label,
@@ -504,15 +548,6 @@ class _TxnFormState extends State<TxnForm> {
                 const SizedBox(height: 12),
                 PickerField(label: 'Datum', value: longDayLabel(_date), icon: Icons.event_outlined, onTap: _pickDate),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _payee,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: _kind == 'income' ? 'Von (z. B. Swissport)' : 'Händler / Empfänger',
-                    prefixIcon: const Icon(Icons.storefront_outlined),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _note,

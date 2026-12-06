@@ -146,10 +146,7 @@ class _RecurringFormState extends State<RecurringForm> {
     }
   }
 
-  List<PickOption<String>> _accountOptions() => [
-        for (final a in app.activeAccounts)
-          PickOption(a.id, a.name, subtitle: a.bank, group: a.ownerName.isEmpty ? 'Weitere' : a.ownerName),
-      ];
+  List<PickOption<String>> _accountOptions() => accountOptions();
 
   Future<void> _pickAccount(bool target) async {
     final v = await pickFrom<String>(context, target ? 'Auf Konto' : 'Von Konto', _accountOptions(),

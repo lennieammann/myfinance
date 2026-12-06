@@ -1,4 +1,5 @@
 import 'format.dart';
+import 'state.dart';
 
 String _s(Map<String, dynamic> j, String k) => (j[k] ?? '').toString();
 int _i(Map<String, dynamic> j, String k) => (j[k] is num) ? (j[k] as num).round() : 0;
@@ -55,7 +56,7 @@ class Kategorie {
         sort = _i(j, 'sort'),
         archived = _b(j, 'archived');
 
-  String get label => code.isEmpty ? name : '$code  $name';
+  String get label => (code.isEmpty || !app.showCodes) ? name : '$code  $name';
 }
 
 class Txn {
